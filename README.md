@@ -47,24 +47,15 @@ npm start
 
 ---
 
-## 3. การตั้งค่า (`config.json` & Environment Variables)
+## 3. การตั้งค่า (`config.json` และแท็บ "ตั้งค่า" ใน `/admin`)
 
-```json
-{
-  "port": 3000,
-  "hostIp": "",
-  "adminPin": "1234",
-  "autoLockSeconds": 45,
-  "idleTimeoutSeconds": 180,
-  "printMode": "mock",
-  "printerName": "",
-  "theme": "darkroom",
-  "captureMode": "6-pick-4",
-  "shopName": "บ้านกรอบ อาร์ต แอนด์ เฟรม",
-  "eventName": "February Street Art Event"
-}
-```
-สามารถระบุผ่าน Env Vars ได้: `PORT`, `HOST_IP`, `ADMIN_PIN`, `AUTO_LOCK_SECONDS` (15–120), `IDLE_TIMEOUT_SECONDS` (30–1800), `PRINT_MODE` (`mock` | `live`), `PRINTER_NAME`, `THEME` (`darkroom` | `gallery` | `zine`), `CAPTURE_MODE` (`6-pick-4` | `4-direct`), `DATA_DIR`, `CONFIG_PATH`
+ปรับค่าทั้งหมดได้ทันทีจากหน้า `/admin` → แท็บ **ตั้งค่า** (ไม่ต้องแก้โค้ด) แบ่งเป็น 4 หมวด:
+1. **ร้านและหน้าจอ:** ชื่อร้าน, อีเวนต์, ข้อความหน้า Standby, ธีม (`darkroom` / `gallery` / `zine`), ภาษาเริ่มต้น (`th` / `en` / `zh` / `lo`), เปิด/ปิดแอนิเมชั่น
+2. **กล้อง การถ่าย & ปรับสีฟิลเตอร์ (Pro):** โหมดถ่าย (`6-pick-4` / `4-direct`), นับถอยหลัง 2–5 วิ, เวลาพักต่อช็อต, ความละเอียดกล้อง (`sd` / `hd` / `fhd`), กลับด้านกระจก, เสียง, แฟลช, อนุญาตถ่ายใหม่, ฟิลเตอร์เริ่มต้น + ปรับ Brightness / Contrast / Saturation
+3. **ผลลัพธ์ GIF & เวลาล็อก:** เปิด/ปิด GIF, ความเร็ว/ขนาด GIF, จำนวนพิมพ์เริ่มต้น, เวลานับถอยหลังหน้าผลลัพธ์, เวลาหมดอายุรอบ
+4. **ระบบ ความปลอดภัย & พื้นที่:** เปลี่ยนรหัส PIN, กำหนด `hostIp` / `port`, Export/Import `config.json`, คืนค่าเริ่มต้น, และปุ่ม **ล้างรูปถ่ายเก่า (Disk Cleanup)** โดยเก็บสถิติและกรอบรูปไว้ครบ
+
+Env Vars ที่รองรับ: `PORT`, `HOST_IP`, `ADMIN_PIN`, `AUTO_LOCK_SECONDS`, `IDLE_TIMEOUT_SECONDS`, `PRINT_MODE`, `PRINTER_NAME`, `THEME`, `CAPTURE_MODE`, `DEFAULT_LANG`, `DATA_DIR`, `CONFIG_PATH`
 
 ---
 

@@ -31,7 +31,7 @@
       </div>
       <div class="sm-grid">
         <figure class="sm-fig"><figcaption>ภาพ A6</figcaption><img id="sm-photo" alt="A6" /></figure>
-        <figure class="sm-fig"><figcaption>ภาพ GIF</figcaption><img id="sm-gif" alt="GIF" /></figure>
+        <figure id="sm-gif-fig" class="sm-fig"><figcaption>ภาพ GIF</figcaption><img id="sm-gif" alt="GIF" /></figure>
       </div>
       <div class="sm-foot">
         <a id="sm-dl-photo" class="btn" href="#" download>โหลด A6</a>
@@ -79,6 +79,7 @@
         <button type="button" class="tab-btn" data-tab="printer">เครื่องพิมพ์</button>
         <button type="button" class="tab-btn" data-tab="frames">กรอบรูป</button>
         <button type="button" class="tab-btn" data-tab="gallery">แกลเลอรี</button>
+        <button type="button" class="tab-btn" data-tab="settings">ตั้งค่า</button>
       </nav>
     </header>
 
@@ -98,17 +99,6 @@
             <button type="button" id="reprint-latest-btn" class="btn">ปริ้นท์ซ้ำใบล่าสุด</button>
             <button type="button" id="reset-btn" class="btn btn-danger">รีเซ็ตหน้าจอตู้</button>
           </div>
-        </div>
-
-        <div class="panel">
-          <h2>ตั้งค่าหน้าจอตู้แบบเรียลไทม์</h2>
-          <div class="grid-2">
-            <div><label class="lbl" for="set-theme">ธีมหน้าจอตู้</label><select id="set-theme" class="inp"><option value="darkroom">Studio Darkroom</option><option value="gallery">Gallery Minimal</option><option value="zine">Street Zine</option></select></div>
-            <div><label class="lbl" for="set-capture-mode">โหมดถ่ายภาพ</label><select id="set-capture-mode" class="inp"><option value="6-pick-4">ถ่าย 6 ช็อต เลือก 4</option><option value="4-direct">ถ่าย 4 ช็อตตรง</option></select></div>
-            <div><label class="lbl" for="set-autolock">นับถอยหลังหน้าผลลัพธ์ (15–120 วิ)</label><input id="set-autolock" type="number" class="inp" min="15" max="120" value="45" /></div>
-            <div><label class="lbl" for="set-idle">หมดอายุรอบอัตโนมัติ (30–1800 วิ)</label><input id="set-idle" type="number" class="inp" min="30" max="1800" value="180" /></div>
-          </div>
-          <button type="button" id="save-settings-btn" class="btn btn-primary btn-full mt-sm">บันทึกการตั้งค่า</button>
         </div>
       </section>
 
@@ -166,6 +156,88 @@
         <div class="panel">
           <div class="p-head"><h2>แกลเลอรีล่าสุด</h2><span id="gallery-count" class="pill">0</span></div>
           <div id="gallery-grid" class="gallery-grid"></div>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="tab-pane hidden">
+        <div class="panel">
+          <h2>1. ร้านและหน้าจอตู้</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="s-shopName">ชื่อร้าน</label><input id="s-shopName" class="inp" type="text" maxlength="80" /></div>
+            <div><label class="lbl" for="s-eventName">ชื่ออีเวนต์ / ป้ายบน</label><input id="s-eventName" class="inp" type="text" maxlength="80" /></div>
+            <div><label class="lbl" for="s-standbyHeadline">ข้อความหน้า Standby (เว้นว่าง=ค่าตามภาษา)</label><input id="s-standbyHeadline" class="inp" type="text" maxlength="140" /></div>
+            <div><label class="lbl" for="s-theme">ธีมหน้าจอตู้</label><select id="s-theme" class="inp"><option value="darkroom">Studio Darkroom</option><option value="gallery">Gallery Minimal</option><option value="zine">Street Zine</option></select></div>
+            <div><label class="lbl" for="s-defaultLang">ภาษาเริ่มต้น</label><select id="s-defaultLang" class="inp"><option value="th">ไทย (TH)</option><option value="en">English (EN)</option><option value="zh">中文 (ZH)</option><option value="lo">ລາວ (LO)</option></select></div>
+            <label class="chk-pill"><input id="s-animationsEnabled" type="checkbox" checked /> เปิดแอนิเมชั่นเบาๆ</label>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>2. กล้อง การถ่าย &amp; ปรับสีฟิลเตอร์ (Pro)</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="s-captureMode">โหมดถ่ายภาพ</label><select id="s-captureMode" class="inp"><option value="6-pick-4">ถ่าย 6 ช็อต เลือก 4</option><option value="4-direct">ถ่าย 4 ช็อตตรง</option></select></div>
+            <div><label class="lbl" for="s-cameraQuality">ความละเอียดกล้อง</label><select id="s-cameraQuality" class="inp"><option value="sd">ประหยัด (960×540)</option><option value="hd">มาตรฐาน HD (1280×720)</option><option value="fhd">คมชัด Full HD (1920×1080)</option></select></div>
+            <div><label class="lbl" for="s-countdownSeconds">นับถอยหลัง (2–5 วิ)</label><input id="s-countdownSeconds" class="inp" type="number" min="2" max="5" /></div>
+            <div><label class="lbl" for="s-shotDelayMs">เวลาพักระหว่างช็อต (300–2500 ms)</label><input id="s-shotDelayMs" class="inp" type="number" min="300" max="2500" step="50" /></div>
+            <div><label class="lbl" for="s-defaultFilter">ฟิลเตอร์เริ่มต้น</label><select id="s-defaultFilter" class="inp"><option value="natural">ธรรมชาติ</option><option value="zine-bw">ขาวดำ Zine</option><option value="vintage">ฟิล์มวินเทจ</option></select></div>
+          </div>
+          <div class="grid-2 mt-sm">
+            <label class="chk-pill"><input id="s-cameraMirror" type="checkbox" checked /> กลับด้านกล้องแบบกระจก</label>
+            <label class="chk-pill"><input id="s-soundEnabled" type="checkbox" checked /> เปิดเสียงนับถอยหลัง &amp; ชัตเตอร์</label>
+            <label class="chk-pill"><input id="s-flashEnabled" type="checkbox" checked /> เปิดแฟลชจอขาว</label>
+            <label class="chk-pill"><input id="s-allowRetake" type="checkbox" checked /> อนุญาตถ่ายใหม่ (โหมด 4 ช็อต)</label>
+          </div>
+          <div class="stack-sm mt-sm">
+            <div><div class="rng-head"><label class="lbl" for="s-filterBrightness">ความสว่าง (Brightness)</label><span id="v-filterBrightness" class="muted sm">1.03</span></div><input id="s-filterBrightness" type="range" min="0.7" max="1.4" step="0.01" class="rng" /></div>
+            <div><div class="rng-head"><label class="lbl" for="s-filterContrast">คอนทราสต์ (Contrast)</label><span id="v-filterContrast" class="muted sm">1.00</span></div><input id="s-filterContrast" type="range" min="0.7" max="1.8" step="0.02" class="rng" /></div>
+            <div><div class="rng-head"><label class="lbl" for="s-filterSaturation">ความสดสี (Saturation)</label><span id="v-filterSaturation" class="muted sm">1.06</span></div><input id="s-filterSaturation" type="range" min="0.5" max="1.6" step="0.02" class="rng" /></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>3. ผลลัพธ์ GIF &amp; เวลาล็อก</h2>
+          <div class="grid-2">
+            <label class="chk-pill"><input id="s-gifEnabled" type="checkbox" checked /> สร้างไฟล์เคลื่อนไหว GIF</label>
+            <div><label class="lbl" for="s-defaultCopies">จำนวนพิมพ์เริ่มต้น</label><select id="s-defaultCopies" class="inp"><option value="1">1 ใบ</option><option value="2">2 ใบ</option><option value="0">ไฟล์ดิจิทัลเท่านั้น</option></select></div>
+            <div><label class="lbl" for="s-gifDelayMs">ความเร็ว GIF ต่อเฟรม (200–1500 ms)</label><input id="s-gifDelayMs" class="inp" type="number" min="200" max="1500" step="50" /></div>
+            <div><label class="lbl" for="s-gifWidth">ความกว้างไฟล์ GIF</label><select id="s-gifWidth" class="inp"><option value="320">เล็กเบา 320px</option><option value="400">มาตรฐาน 400px</option><option value="540">คมชัด 540px</option></select></div>
+            <div><label class="lbl" for="s-autoLockSeconds">นับถอยหลังหน้าผลลัพธ์ (5–600 วิ)</label><input id="s-autoLockSeconds" class="inp" type="number" min="5" max="600" /></div>
+            <div><label class="lbl" for="s-idleTimeoutSeconds">หมดอายุรอบอัตโนมัติ (30–1800 วิ)</label><input id="s-idleTimeoutSeconds" class="inp" type="number" min="30" max="1800" /></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>4. เครือข่าย &amp; บันทึกการตั้งค่า</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="s-hostIp">กำหนด IP LAN เอง (เว้นว่าง=อัตโนมัติ)</label><input id="s-hostIp" class="inp" type="text" placeholder="เช่น 192.168.1.50" /></div>
+            <div><label class="lbl" for="s-port">พอร์ตเซิร์ฟเวอร์ (มีผลเมื่อรีสตาร์ท)</label><input id="s-port" class="inp" type="number" min="1024" max="65535" /></div>
+          </div>
+          <button type="button" id="save-all-settings-btn" class="btn btn-primary btn-unlock mt-sm">บันทึกการตั้งค่าทั้งหมด</button>
+          <div class="seg-3 mt-sm">
+            <a id="export-cfg-btn" class="btn btn-sm" href="#" download="baan-krob-config.json">Export JSON</a>
+            <label class="btn btn-sm" style="margin:0">Import JSON<input id="import-cfg-file" type="file" accept="application/json,.json" class="hidden" /></label>
+            <button type="button" id="reset-cfg-btn" class="btn btn-sm btn-danger">คืนค่าเริ่มต้น</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>ความปลอดภัย (เปลี่ยนรหัส PIN)</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="pin-cur">PIN ปัจจุบัน</label><input id="pin-cur" class="inp" type="password" inputmode="numeric" maxlength="12" /></div>
+            <div><label class="lbl" for="pin-new">PIN ใหม่ (ตัวเลข 4–12 หลัก)</label><input id="pin-new" class="inp" type="password" inputmode="numeric" maxlength="12" /></div>
+            <div><label class="lbl" for="pin-confirm">ยืนยัน PIN ใหม่</label><input id="pin-confirm" class="inp" type="password" inputmode="numeric" maxlength="12" /></div>
+            <div style="display:flex;align-items:flex-end"><button type="button" id="change-pin-btn" class="btn btn-primary btn-full">เปลี่ยนรหัส PIN</button></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="p-head"><h2>จัดการพื้นที่เก็บภาพ (Disk Cleanup)</h2><span id="storage-pill" class="pill">0 MB</span></div>
+          <p class="muted sm mb-sm">ลบรูปถ่ายเก่าเพื่อประหยัดพื้นที่ (ไม่ลบกรอบรูปและสถิติยอดพิมพ์)</p>
+          <div class="seg-3">
+            <button type="button" class="btn btn-sm" data-clean-days="7">เก่ากว่า 7 วัน</button>
+            <button type="button" class="btn btn-sm" data-clean-days="30">เก่ากว่า 30 วัน</button>
+            <button type="button" class="btn btn-sm btn-danger" data-clean-days="0">ล้างรูปทั้งหมด</button>
+          </div>
         </div>
       </section>
     </main>

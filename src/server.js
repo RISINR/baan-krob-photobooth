@@ -75,11 +75,7 @@ function createApp(options = {}) {
     const msg = JSON.stringify({ type, payload });
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   };
-  const getSettingsPayload = (cfg = configManager.get()) => ({
-    printMode: cfg.printMode, printerName: cfg.printerName, autoLockSeconds: cfg.autoLockSeconds,
-    idleTimeoutSeconds: cfg.idleTimeoutSeconds, theme: cfg.theme, captureMode: cfg.captureMode,
-    hostIp: cfg.hostIp, shopName: cfg.shopName, eventName: cfg.eventName
-  });
+  const getSettingsPayload = () => configManager.getPublic();
   const getPublicStatePayload = () => ({ ...stateMachine.getSnapshot(), ...getSettingsPayload(), lanUrl: getNet().lanUrl, kioskCount: getKioskCount() });
   const getDashboardPayload = () => {
     const net = getNet(), stats = storage.getStats();
@@ -182,8 +178,11 @@ function createApp(options = {}) {
         rawFilenames.push(rawName); rawPaths.push(rp);
       }
       const fp = frame ? path.join(storage.framesDir, frame.filename) : null;
-      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
-      await compositor.generateGif({ photos: rawPaths, filterId, outputPath: gifPath, width: 400, height: 300, delayMs: 650 });
+      const filterTuning = { brightness: cfg.filterBrightness, contrast: cfg.filterContrast, saturation: cfg.filterSaturation };
+      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, filterTuning, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
+      if (cfg.gifEnabled !== false) {
+        await compositor.generateGif({ photos: rawPaths, filterId, filterTuning, outputPath: gifPath, width: cfg.gifWidth || 400, delayMs: cfg.gifDelayMs || 650 });
+      }
       await compositor.generateThumbnail({ inputPath: photoPath, outputPath: thumbPath, width: 320 });
     } catch (err) {
       try { stateMachine.abortProcessing(sessionId); } catch (_) {}
@@ -205,7 +204,7 @@ function createApp(options = {}) {
       id: sessionId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
       layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
       copiesRequested: activeSession.copies, printCount: finalPrint.printed ? activeSession.copies : 0, printMode: cfg.printMode,
-      photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: `/media/sessions/${sessionId}/animation.gif`,
+      photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
       thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
       rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl
     };
@@ -285,6 +284,46 @@ function createApp(options = {}) {
       broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
       res.json({ ok: true, settings });
     } catch (err) { fail(res, 400, err.message); }
+  });
+  app.post('/api/admin/pin', requireAdmin, (req, res) => {
+    const { currentPin, newPin } = req.body || {};
+    if (!verifyPin(currentPin)) return fail(res, 401, 'รหัส PIN ปัจจุบันไม่ถูกต้อง');
+    try {
+      configManager.setPin(newPin);
+      const caller = (req.headers.authorization || '').slice(7).trim();
+      for (const tok of [...validTokens]) if (tok !== caller) validTokens.delete(tok);
+      return res.json({ ok: true });
+    } catch (err) { return fail(res, 400, err.message); }
+  });
+  app.post('/api/admin/settings/reset', requireAdmin, (req, res) => {
+    configManager.resetDefaults();
+    const settings = getSettingsPayload();
+    broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
+    return res.json({ ok: true, settings });
+  });
+  app.get('/api/admin/settings/export', requireAdmin, (req, res) => {
+    res.setHeader('Content-Disposition', 'attachment; filename="baan-krob-config.json"');
+    res.type('application/json').send(JSON.stringify(getSettingsPayload(), null, 2) + '\n');
+  });
+  app.post('/api/admin/settings/import', requireAdmin, (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? { ...req.body } : null;
+      if (!body) return fail(res, 400, 'ไฟล์ตั้งค่าต้องเป็น JSON Object');
+      delete body.adminPin;
+      configManager.update(body);
+      const settings = getSettingsPayload();
+      broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
+      return res.json({ ok: true, settings });
+    } catch (err) { return fail(res, 400, err.message); }
+  });
+  app.get('/api/admin/storage', requireAdmin, (req, res) => res.json({ ok: true, ...storage.getDiskUsage() }));
+  app.post('/api/admin/storage/cleanup', requireAdmin, (req, res) => {
+    const olderThanDays = Math.max(0, Number(req.body?.olderThanDays) || 0);
+    const result = storage.cleanupSessions(olderThanDays);
+    const last = stateMachine.getSnapshot().lastCompletedSession;
+    if (last && !storage.getSessionById(last.id)) stateMachine.setLastCompletedSession(storage.getLatestSession());
+    syncDash();
+    return res.json({ ok: true, ...result, usage: storage.getDiskUsage() });
   });
   app.get('/api/admin/printers', requireAdmin, async (req, res) => {
     const cfg = configManager.get();

@@ -38,6 +38,7 @@
     applyLang();
     fetch('/api/state').then((r) => r.json()).then((st) => {
       if (st && st.theme) document.documentElement.dataset.theme = st.theme;
+      if (st && st.animationsEnabled === false) document.documentElement.dataset.anim = 'off';
     }).catch(() => {});
     const m = location.pathname.match(/\/download\/([^/?#]+)/);
     const sid = (m && decodeURIComponent(m[1])) || new URLSearchParams(location.search).get('id') || '';
@@ -54,9 +55,15 @@
       $('dl-time').textContent = s.createdAt ? new Date(s.createdAt).toLocaleString() : '';
       const id = encodeURIComponent(s.id);
       $('dl-photo-img').src = s.photoUrl || ('/api/sessions/' + id + '/download/photo');
-      $('dl-gif-img').src = s.gifUrl || ('/api/sessions/' + id + '/download/gif');
       $('dl-photo-btn').href = '/api/sessions/' + id + '/download/photo';
-      $('dl-gif-btn').href = '/api/sessions/' + id + '/download/gif';
+      const gifCard = $('dl-gif-img').closest('.dl-card');
+      if (s.gifUrl) {
+        $('dl-gif-img').src = s.gifUrl;
+        $('dl-gif-btn').href = '/api/sessions/' + id + '/download/gif';
+        if (gifCard) gifCard.classList.remove('hidden');
+      } else if (gifCard) {
+        gifCard.classList.add('hidden');
+      }
       renderRawLinks(s);
       $('dl-loading').classList.add('hidden'); $('dl-content').classList.remove('hidden');
     } catch (_e) { $('dl-loading').classList.add('hidden'); $('dl-error').classList.remove('hidden'); }

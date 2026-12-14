@@ -6,16 +6,27 @@ const { CANVAS_WIDTH, CANVAS_HEIGHT, DPI, LAYOUTS } = require('./layouts');
 
 const ensureDir = (p) => fs.mkdirSync(path.dirname(p), { recursive: true });
 
-function applyFilter(pipeline, filterId) {
-  if (filterId === 'zine-bw') return pipeline.grayscale().toColorspace('srgb').linear(1.45, -48);
-  if (filterId === 'vintage') {
-    return pipeline.toColorspace('srgb').modulate({ brightness: 1.03, saturation: 0.82 })
-      .recomb([[1.08, 0.08, 0.02], [0.02, 0.99, 0.01], [0.0, 0.02, 0.86]]);
+function applyFilter(pipeline, filterId, tuning = {}) {
+  const b = Number.isFinite(Number(tuning.brightness)) ? Number(tuning.brightness) : 1.03;
+  const c = Number.isFinite(Number(tuning.contrast)) ? Number(tuning.contrast) : 1.0;
+  const s = Number.isFinite(Number(tuning.saturation)) ? Number(tuning.saturation) : 1.06;
+
+  let out = pipeline.toColorspace('srgb');
+  if (filterId === 'zine-bw') {
+    const zc = Math.round(1.45 * c * 100) / 100;
+    return out.grayscale().modulate({ brightness: b }).linear(zc, -(128 * (zc - 1)));
   }
-  return pipeline.toColorspace('srgb').modulate({ brightness: 1.03, saturation: 1.06 });
+  if (filterId === 'vintage') {
+    out = out.modulate({ brightness: b, saturation: Math.max(0.2, s * 0.77) })
+      .recomb([[1.08, 0.08, 0.02], [0.02, 0.99, 0.01], [0.0, 0.02, 0.86]]);
+  } else {
+    out = out.modulate({ brightness: b, saturation: s });
+  }
+  if (Math.abs(c - 1) > 0.01) out = out.linear(c, -(128 * (c - 1)));
+  return out;
 }
 
-async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', framePath, outputPath }) {
+async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', filterTuning, framePath, outputPath }) {
   if (!Array.isArray(photos) || !photos.length || !outputPath) throw new Error('compositeA6 requires photos and outputPath');
   const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
   const cache = new Map();
@@ -25,7 +36,7 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
     const key = `${idx}:${slot.width}x${slot.height}:${filterId}`;
     let buf = cache.get(key);
     if (!buf) {
-      buf = await applyFilter(sharp(photos[idx]).rotate().resize(slot.width, slot.height, { fit: 'cover', position: 'centre' }), filterId)
+      buf = await applyFilter(sharp(photos[idx]).rotate().resize(slot.width, slot.height, { fit: 'cover', position: 'centre' }), filterId, filterTuning)
         .ensureAlpha().png().toBuffer();
       cache.set(key, buf);
     }
@@ -43,19 +54,21 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, dpi: DPI, outputPath };
 }
 
-async function generateGif({ photos, filterId = 'natural', outputPath, width = 400, height = 300, delayMs = 650 }) {
+async function generateGif({ photos, filterId = 'natural', filterTuning, outputPath, width = 400, height, delayMs = 650 }) {
   if (!Array.isArray(photos) || !photos.length || !outputPath) throw new Error('generateGif requires photos and outputPath');
+  const w = Number(width) || 400;
+  const h = Number(height) || Math.round(w * 0.75);
   ensureDir(outputPath);
   const gif = GIFEncoder();
   for (let i = 0; i < photos.length; i += 1) {
-    const { data } = await applyFilter(sharp(photos[i]).rotate().resize(width, height, { fit: 'cover', position: 'centre' }), filterId)
+    const { data } = await applyFilter(sharp(photos[i]).rotate().resize(w, h, { fit: 'cover', position: 'centre' }), filterId, filterTuning)
       .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const palette = quantize(data, 256);
-    gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: delayMs, repeat: i === 0 ? 0 : undefined });
+    gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay: delayMs, repeat: i === 0 ? 0 : undefined });
   }
   gif.finish();
   fs.writeFileSync(outputPath, Buffer.from(gif.bytes()));
-  return { width, height, frameCount: photos.length, outputPath };
+  return { width: w, height: h, frameCount: photos.length, outputPath };
 }
 
 async function generateThumbnail({ inputPath, outputPath, width = 320 }) {
@@ -67,40 +80,20 @@ async function generateThumbnail({ inputPath, outputPath, width = 320 }) {
 
 async function validateFramePng(buffer, layoutId = '4-grid') {
   let meta;
-  try {
-    meta = await sharp(buffer).metadata();
-  } catch (err) {
-    return { valid: false, error: 'ไฟล์ภาพไม่ถูกต้องหรือเสียหาย' };
-  }
-  if (meta.format !== 'png') {
-    return { valid: false, error: 'ไฟล์ต้องเป็น PNG เท่านั้น' };
-  }
+  try { meta = await sharp(buffer).metadata(); } catch (_) { return { valid: false, error: 'ไฟล์ภาพไม่ถูกต้องหรือเสียหาย' }; }
+  if (meta.format !== 'png') return { valid: false, error: 'ไฟล์ต้องเป็น PNG เท่านั้น' };
 
   const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
-  const { data } = await sharp(buffer)
-    .resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' })
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
+  const { data } = await sharp(buffer).resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let transparentSlots = 0;
   for (const slot of layout.slots) {
-    const cx = Math.floor(slot.x + slot.width / 2);
-    const cy = Math.floor(slot.y + slot.height / 2);
+    const cx = Math.floor(slot.x + slot.width / 2), cy = Math.floor(slot.y + slot.height / 2);
     let alphaSum = 0;
-    for (let dy = -4; dy <= 4; dy += 1) {
-      for (let dx = -4; dx <= 4; dx += 1) {
-        alphaSum += data[((cy + dy) * CANVAS_WIDTH + (cx + dx)) * 4 + 3];
-      }
-    }
+    for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) alphaSum += data[((cy + dy) * CANVAS_WIDTH + (cx + dx)) * 4 + 3];
     if (alphaSum / 81 < 250) transparentSlots += 1;
   }
-
   const totalSlots = layout.slots.length;
-  const warning = transparentSlots === totalSlots
-    ? null
-    : `กรอบนี้ไม่มีช่องโปร่งใส รูปภาพอาจถูกกรอบบัง (พบความโปร่งใส ${transparentSlots}/${totalSlots} ช่อง)`;
-
+  const warning = transparentSlots === totalSlots ? null : `กรอบนี้ไม่มีช่องโปร่งใส รูปภาพอาจถูกกรอบบัง (พบความโปร่งใส ${transparentSlots}/${totalSlots} ช่อง)`;
   return { valid: true, width: meta.width, height: meta.height, hasAlpha: Boolean(meta.hasAlpha), transparentSlots, totalSlots, warning };
 }
 
@@ -108,27 +101,20 @@ async function generateCalibrationSheet(outputPath) {
   if (!outputPath) throw new Error('generateCalibrationSheet requires outputPath');
   ensureDir(outputPath);
   const gridBoxes = LAYOUTS['4-grid'].slots
-    .map((s, i) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#2563eb" stroke-width="2"/><text x="${s.x + 14}" y="${s.y + 30}" font-family="Arial,sans-serif" font-size="18" fill="#2563eb">4-GRID #${i + 1} (${s.width}x${s.height})</text>`)
-    .join('');
+    .map((s, i) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#2563eb" stroke-width="2"/><text x="${s.x + 14}" y="${s.y + 30}" font-family="Arial,sans-serif" font-size="18" fill="#2563eb">4-GRID #${i + 1} (${s.width}x${s.height})</text>`).join('');
   const stripBoxes = LAYOUTS['dual-strip'].slots
-    .map((s) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="8 6"/>`)
-    .join('');
-
+    .map((s) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="8 6"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
     <rect width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#ffffff"/>
     <rect x="1" y="1" width="${CANVAS_WIDTH - 2}" height="${CANVAS_HEIGHT - 2}" fill="none" stroke="#111111" stroke-width="2"/>
     <rect x="20" y="20" width="${CANVAS_WIDTH - 40}" height="${CANVAS_HEIGHT - 40}" fill="none" stroke="#555555" stroke-width="1" stroke-dasharray="6 4"/>
-    <line x1="0" y1="0" x2="70" y2="70" stroke="#111111" stroke-width="2"/>
-    <line x1="${CANVAS_WIDTH}" y1="0" x2="${CANVAS_WIDTH - 70}" y2="70" stroke="#111111" stroke-width="2"/>
-    <line x1="0" y1="${CANVAS_HEIGHT}" x2="70" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/>
-    <line x1="${CANVAS_WIDTH}" y1="${CANVAS_HEIGHT}" x2="${CANVAS_WIDTH - 70}" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/>
+    <line x1="0" y1="0" x2="70" y2="70" stroke="#111111" stroke-width="2"/><line x1="${CANVAS_WIDTH}" y1="0" x2="${CANVAS_WIDTH - 70}" y2="70" stroke="#111111" stroke-width="2"/>
+    <line x1="0" y1="${CANVAS_HEIGHT}" x2="70" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/><line x1="${CANVAS_WIDTH}" y1="${CANVAS_HEIGHT}" x2="${CANVAS_WIDTH - 70}" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/>
     <line x1="620" y1="0" x2="620" y2="${CANVAS_HEIGHT}" stroke="#dc2626" stroke-width="2" stroke-dasharray="14 8"/>
     ${gridBoxes}${stripBoxes}
     <text x="620" y="64" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="bold" fill="#111111">BAAN KROB A6 CALIBRATION • 1240x1748 @ 300 DPI</text>
     <text x="620" y="1690" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" font-weight="bold" fill="#111111">105 x 148 mm</text>
-    <text x="24" y="874" transform="rotate(-90 24 874)" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" fill="#555555">105 x 148 mm • A6</text>
   </svg>`;
-
   await sharp(Buffer.from(svg)).withMetadata({ density: DPI }).png().toFile(outputPath);
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, dpi: DPI, outputPath };
 }
