@@ -2,6 +2,7 @@
   'use strict';
 
   const TOKEN_KEY = 'bk_admin_token';
+  const MODE_KEY = 'bk_admin_mode';
   const STATES = {
     STANDBY: ['พร้อมถ่าย (ล็อกอยู่)', ''], UNLOCKED: ['ปลดล็อกแล้ว', 'p-ok'],
     CAPTURING: ['กำลังถ่าย', 'p-warn'], PROCESSING: ['กำลังประมวลผล', 'p-warn'], RESULT: ['กำลังแสดงผลลัพธ์', 'p-ok'],
@@ -52,13 +53,21 @@
     if (typeof p.kioskCount === 'number') S.kioskCount = p.kioskCount;
     if (p.lanUrl) S.lanUrl = `${p.lanUrl.replace(/\/$/, '')}/admin`;
     [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'boothId', 'pairingCode'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
-    if (['darkroom', 'gallery', 'zine'].includes(S.cfg.theme)) document.documentElement.dataset.theme = S.cfg.theme;
-    document.documentElement.dataset.anim = S.cfg.animationsEnabled === false ? 'off' : 'on';
     if (S.cfg.shopName) $('shop-title').textContent = S.cfg.shopName;
     if (S.cfg.eventName) $('event-sub').textContent = ` • ${S.cfg.eventName}`;
     renderStatus(); renderSettings();
     clearInterval(S.cdTimer);
     if (S.state === 'RESULT' && S.remaining > 0) S.cdTimer = setInterval(() => (--S.remaining > 0 ? renderStatus() : clearInterval(S.cdTimer)), 1000);
+  }
+
+  function applyAdminMode(mode) {
+    const next = mode === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.adminMode = next;
+    try { localStorage.setItem(MODE_KEY, next); } catch {}
+    const lbl = $('admin-mode-label');
+    if (lbl) lbl.textContent = next === 'dark' ? 'โหมดสว่าง' : 'โหมดมืด';
+    const btn = $('admin-mode-btn');
+    if (btn) btn.title = next === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด';
   }
 
   function renderStatus() {
@@ -69,9 +78,9 @@
     $('kiosk-pill').className = `pill ${online ? 'p-ok' : 'p-err'}`;
     $('kiosk-text').textContent = online ? `เชื่อมต่อตู้แล้ว (${S.kioskCount})` : 'ยังไม่พบหน้าจอตู้';
     $('lan-text').textContent = S.lanUrl ? S.lanUrl.replace(/^https?:\/\//, '') : 'LAN';
-    $('copy-btn-1').textContent = `1 ใบ (${defaultPrice(1)}฿)`;
-    $('copy-btn-2').textContent = `2 ใบ (${defaultPrice(2)}฿)`;
-    $('copy-btn-0').textContent = `ดิจิทัล (${defaultPrice(0)}฿)`;
+    $('copy-price-1').textContent = `${defaultPrice(1)}฿`;
+    $('copy-price-2').textContent = `${defaultPrice(2)}฿`;
+    $('copy-price-0').textContent = `${defaultPrice(0)}฿`;
     const standby = S.state === 'STANDBY';
     $('unlock-btn').disabled = !standby;
     if (standby) {
@@ -99,6 +108,9 @@
   function renderDashboard(d) {
     if (!d) return;
     $('st-today-s').textContent = d.today?.sessionsCount ?? 0; $('st-today-p').textContent = d.today?.printsCount ?? 0;
+    $('ctrl-today-s').textContent = d.today?.sessionsCount ?? 0;
+    $('ctrl-today-rev').textContent = `${d.today?.revenue ?? 0}฿`;
+    $('ctrl-today-profit').textContent = `${d.today?.profit ?? 0}฿`;
     $('st-total-s').textContent = `สะสมทั้งหมด ${d.totals?.sessionsCount ?? 0} รอบ`;
     $('st-total-p').textContent = `สะสมทั้งหมด ${d.totals?.printsCount ?? 0} ใบ`;
     if (d.network?.adminUrl) S.lanUrl = d.network.adminUrl;
@@ -274,16 +286,26 @@
       const k = b.dataset.key; if (k === 'clear') $('pin-input').value = ''; else if (k === 'back') $('pin-input').value = $('pin-input').value.slice(0, -1); else if ($('pin-input').value.length < 12) $('pin-input').value += k;
     }));
     document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((x) => x.classList.toggle('active', x === b));
+      document.querySelectorAll('.tab-btn').forEach((x) => {
+        const on = x === b;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', String(on));
+      });
       document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${b.dataset.tab}`));
+      window.scrollTo({ top: 0, behavior: 'instant' });
       if (b.dataset.tab === 'analytics') refreshAnalytics().catch(() => {});
     }));
+    $('admin-mode-btn').addEventListener('click', () => {
+      applyAdminMode(document.documentElement.dataset.adminMode === 'dark' ? 'light' : 'dark');
+    });
     $('logout-btn').addEventListener('click', () => logout(''));
     $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
     document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', x === b));
       S.copies = Number(b.dataset.copies); $('unlock-price').value = String(defaultPrice(S.copies)); renderStatus();
     }));
+    $('price-normal-btn').addEventListener('click', () => { $('unlock-price').value = String(defaultPrice(S.copies)); renderStatus(); });
+    $('price-free-btn').addEventListener('click', () => { $('unlock-price').value = '0'; renderStatus(); });
     $('unlock-price').addEventListener('input', renderStatus);
 
     $('unlock-btn').addEventListener('click', async () => {
@@ -393,6 +415,7 @@
     $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; $('confirm-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); if (cb) await cb(); });
   }
 
+  try { applyAdminMode(localStorage.getItem(MODE_KEY) || 'light'); } catch { applyAdminMode('light'); }
   bindEvents();
   if (S.token) api('/api/admin/verify', { silentAuth: true }).then(enterApp).catch(() => logout(''));
 })();
