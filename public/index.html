@@ -15,90 +15,104 @@
     <div class="conn-status" id="conn-status"><span class="conn-dot" id="conn-dot"></span><span id="conn-text">กำลังเชื่อมต่อ...</span></div>
 
     <section class="stage active" id="stage-standby">
-      <div class="poster-box">
-        <p class="poster-event" id="standby-event">February Street Art Event</p>
-        <h1 class="poster-shop" id="standby-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
-        <hr class="poster-rule">
-        <p class="poster-headline" data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</p>
-        <p class="poster-sub" data-i18n="standbySub">สตูดิโอโฟโต้บูธ • พิมพ์ภาพ A6 และรับไฟล์ + GIF ทันที</p>
+      <div class="standby-hero">
+        <div class="standby-main">
+          <div class="mascot-row" aria-hidden="true">
+            <span class="sparkle-star s1">✦</span>
+            <svg class="cam-mascot" viewBox="0 0 72 56" width="76" height="60" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="13" width="60" height="38" rx="8"/><path d="M22 13l5-7h18l5 7"/>
+              <circle cx="36" cy="32" r="11"/><circle cx="36" cy="32" r="4.5" fill="currentColor"/>
+              <circle cx="54" cy="22" r="2.2" fill="currentColor"/>
+            </svg>
+            <span class="sparkle-star s2">✦</span>
+          </div>
+          <p class="poster-event" id="standby-event">February Street Art Event</p>
+          <h1 class="poster-shop" id="standby-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
+          <div class="status-banner" data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</div>
+          <p class="poster-sub" data-i18n="standbySub">ถ่ายสนุกก่อน แล้วค่อยเลือกกรอบและโทนสีได้เต็มตา</p>
+          <div class="steps-row">
+            <span class="pill" data-i18n="stepShoot">1. ถ่ายรูป</span>
+            <span class="pill" data-i18n="stepDecorate">2. เลือกกรอบ &amp; โทน</span>
+            <span class="pill" data-i18n="stepGet">3. รับภาพ + QR</span>
+          </div>
+        </div>
+        <div class="standby-showcase" id="standby-showcase" aria-hidden="true"></div>
       </div>
-    </section>
-
-    <section class="stage" id="stage-frame">
-      <header class="top-bar">
-        <div><h2 class="bar-title" data-i18n="stepFrame">เลือกกรอบรูปที่ชอบ</h2><span class="bar-sub" id="frame-shop-sub">บ้านกรอบ อาร์ต แอนด์ เฟรม</span></div>
-        <span class="pill" id="frame-copies-pill">พิมพ์ 1 ใบ</span>
-      </header>
-      <div class="frame-grid" id="frame-grid"></div>
-      <footer class="bottom-bar"><button type="button" class="btn btn-primary btn-xl" id="btn-to-capture" data-i18n="startShoot">เริ่มถ่ายภาพ</button></footer>
     </section>
 
     <section class="stage stage-capture" id="stage-capture">
-      <div class="cam-hud-top">
-        <button type="button" class="btn btn-ghost" id="btn-back-frame" data-i18n="changeFrame">เปลี่ยนกรอบ</button>
-        <div class="hud-pills"><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
-      </div>
-      <div class="cam-wrap">
-        <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
-        <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
-        <div class="cam-guide" id="cam-guide"></div>
-        <div class="cam-fallback hidden" id="cam-fallback">
-          <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
-          <button type="button" class="btn btn-primary" id="btn-demo-cam" data-i18n="demoBtn">เปิดกล้องจำลอง (Demo)</button>
+      <div class="capture-shell">
+        <div class="cam-hud-top">
+          <span class="pill" id="capture-shop-pill">บ้านกรอบ อาร์ต แอนด์ เฟรม</span>
+          <div class="hud-pills"><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
         </div>
-        <div class="countdown-box hidden" id="countdown-box">
-          <span class="countdown-shot" id="countdown-shot">ช็อตที่ 1 / 6</span>
-          <span class="countdown-num" id="countdown-num">3</span>
-          <span class="countdown-hint" data-i18n="poseHint">มองกล้องและโพสท่า!</span>
+        <div class="cam-wrap">
+          <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
+          <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
+          <div class="cam-guide"></div>
+          <div class="cam-fallback hidden" id="cam-fallback">
+            <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
+            <button type="button" class="btn btn-primary btn-xl" id="btn-demo-cam" data-i18n="demoBtn">เปิดกล้องจำลอง (Demo)</button>
+          </div>
+          <div class="countdown-box hidden" id="countdown-box">
+            <span class="countdown-shot" id="countdown-shot">ช็อตที่ 1 / 6</span>
+            <span class="countdown-num" id="countdown-num">3</span>
+            <span class="countdown-hint" data-i18n="poseHint">มองกล้องและโพสท่าได้เลย!</span>
+          </div>
         </div>
+        <div class="cam-hud-bottom" id="cam-start-bar">
+          <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-start-shoot" data-i18n="startShoot">เริ่มถ่ายภาพ</button>
+          <span class="cam-key-hint" data-i18n="pressToStart">แตะปุ่ม หรือกด Space / Enter เพื่อเริ่มถ่าย</span>
+        </div>
+        <div class="review-strip hidden" id="capture-strip"></div>
       </div>
-      <div class="cam-hud-bottom" id="cam-start-bar">
-        <button type="button" class="btn btn-primary btn-xl" id="btn-start-shoot" data-i18n="startShoot">เริ่มถ่ายภาพ</button>
-        <span class="cam-key-hint" data-i18n="pressToStart">กดปุ่ม หรือ Space / Enter เพื่อเริ่มถ่าย</span>
-      </div>
-      <div class="review-strip hidden" id="capture-strip"></div>
     </section>
 
     <section class="stage" id="stage-studio">
-      <header class="top-bar">
-        <div><h2 class="bar-title" data-i18n="studioTitle">แต่งภาพ &amp; เลือกช็อต</h2><span class="bar-sub" id="studio-hint"></span></div>
-        <button type="button" class="btn btn-ghost" id="btn-studio-frame" data-i18n="changeFrame">เปลี่ยนกรอบ</button>
-      </header>
-      <div class="studio-layout">
-        <div class="studio-preview-pane"><canvas id="studio-canvas" width="372" height="524"></canvas></div>
-        <div class="studio-controls-pane">
-          <div id="pick-section"><div class="pick-grid" id="pick-grid"></div></div>
-          <div><h3 class="ctrl-label" data-i18n="filterTitle">โทนสีภาพ</h3><div class="filter-row" id="filter-row"></div></div>
-          <div class="studio-actions">
-            <button type="button" class="btn hidden" id="btn-retake" data-i18n="retakeOnce">ถ่ายใหม่ (1 ครั้ง)</button>
-            <button type="button" class="btn btn-primary btn-xl" id="btn-confirm-complete" data-i18n="confirmPrint">ยืนยันและรับภาพ</button>
+      <div class="center-wrap">
+        <header class="top-bar">
+          <div><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub" id="studio-hint"></span></div>
+          <span class="pill" id="studio-copies-pill">พิมพ์ 1 ใบ</span>
+        </header>
+        <div class="studio-layout">
+          <div class="studio-preview-pane"><canvas id="studio-canvas" width="420" height="592"></canvas></div>
+          <div class="studio-controls-pane">
+            <div><h3 class="ctrl-label" data-i18n="frameTitle">เลือกกรอบรูป</h3><div class="frame-picker-row" id="frame-picker-row"></div></div>
+            <div id="pick-section"><div class="pick-grid" id="pick-grid"></div></div>
+            <div><h3 class="ctrl-label" data-i18n="filterTitle">โทนสีภาพ</h3><div class="filter-row" id="filter-row"></div></div>
+            <div class="studio-actions">
+              <button type="button" class="btn hidden" id="btn-retake" data-i18n="retakeOnce">ถ่ายใหม่ (1 ครั้ง)</button>
+              <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-confirm-complete" data-i18n="confirmPrint">ยืนยันและพิมพ์ภาพ</button>
+            </div>
+            <p class="err-msg hidden" id="studio-error"></p>
           </div>
-          <p class="err-msg hidden" id="studio-error"></p>
         </div>
       </div>
     </section>
 
     <section class="stage" id="stage-result">
-      <header class="top-bar">
-        <div><h2 class="bar-title" data-i18n="resultTitle">ภาพของคุณพร้อมแล้ว!</h2><span class="bar-sub" id="result-print-msg"></span></div>
-        <span class="pill" id="result-autolock">กลับหน้าหลักใน 45 วินาที</span>
-      </header>
-      <div class="result-layout">
-        <div class="result-media-pane">
-          <div class="result-tabs">
-            <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
-            <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว GIF</button>
+      <div class="center-wrap">
+        <header class="top-bar">
+          <div><h2 class="bar-title" data-i18n="resultTitle">ภาพของคุณพร้อมแล้ว!</h2><span class="bar-sub" id="result-print-msg"></span></div>
+          <span class="pill" id="result-autolock">กลับหน้าหลักใน 45 วินาที</span>
+        </header>
+        <div class="result-layout">
+          <div class="result-media-pane">
+            <div class="result-tabs">
+              <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
+              <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว GIF</button>
+            </div>
+            <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
           </div>
-          <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
-        </div>
-        <div class="result-side-pane">
-          <div class="qr-box">
-            <span class="pill" data-i18n="qrBadge">สแกนรับไฟล์ลงมือถือ</span>
-            <img id="result-qr" alt="QR Code">
-            <p class="qr-hint" data-i18n="qrHint">เชื่อม Wi-Fi ของร้านแล้วสแกนเพื่อบันทึกภาพ A6, GIF และรูปต้นฉบับ</p>
-            <span class="qr-url" id="result-url"></span>
+          <div class="result-side-pane">
+            <div class="qr-box">
+              <span class="pill" data-i18n="qrBadge">สแกนรับไฟล์ลงมือถือ</span>
+              <img id="result-qr" alt="QR Code">
+              <p class="qr-hint" data-i18n="qrHint">เชื่อม Wi-Fi ของร้านแล้วสแกนเพื่อบันทึกภาพ A6, GIF และรูปต้นฉบับ</p>
+              <span class="qr-url" id="result-url"></span>
+            </div>
+            <button type="button" class="btn btn-primary btn-xl" id="btn-finish" data-i18n="finishBtn">เสร็จสิ้น / กลับหน้าแรก</button>
           </div>
-          <button type="button" class="btn btn-primary btn-xl" id="btn-finish" data-i18n="finishBtn">เสร็จสิ้น / กลับหน้าแรก</button>
         </div>
       </div>
     </section>

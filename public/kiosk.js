@@ -20,10 +20,10 @@
     { id: 'vintage', key: 'filterVintage', css: 'sepia(0.32) contrast(1.06) brightness(1.03) saturate(0.82)' }
   ];
   const $ = (id) => document.getElementById(id);
-  const stages = { STANDBY: $('stage-standby'), FRAME: $('stage-frame'), CAPTURE: $('stage-capture'), SELECT_FILTER: $('stage-studio'), RESULT: $('stage-result') };
+  const stages = { STANDBY: $('stage-standby'), CAPTURE: $('stage-capture'), SELECT_FILTER: $('stage-studio'), RESULT: $('stage-result') };
   const st = {
     stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
-    captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], retakeUsed: false, fromStudio: false,
+    captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], retakeUsed: false,
     isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, wsOk: false,
     autoTimer: null, autoSec: 45, frameCache: new Map(), lastKey: 0
   };
@@ -59,8 +59,10 @@
     $('lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
     $('lang-code').textContent = info.short;
     $('conn-text').textContent = I18n.t(st.wsOk ? 'wsConnected' : 'wsConnecting');
-    if (st.session) { const t = copiesText(st.session.copies); $('frame-copies-pill').textContent = t; $('capture-copies-pill').textContent = t; }
-    if (st.stage === 'FRAME') renderFrames();
+    if (st.session) {
+      const ct = copiesText(st.session.copies);
+      $('capture-copies-pill').textContent = ct; $('studio-copies-pill').textContent = ct;
+    }
     if (st.stage === 'SELECT_FILTER') renderStudio();
     if (st.stage === 'RESULT' && st.lastSession) renderResult(st.lastSession);
   }
@@ -68,6 +70,22 @@
     st.stage = name;
     Object.keys(stages).forEach((k) => stages[k].classList.toggle('active', k === name));
     $('btn-lang').classList.toggle('hidden', name === 'CAPTURE' || name === 'RESULT');
+  }
+  function renderStandbyShowcase() {
+    const box = $('standby-showcase');
+    const items = st.frames.slice(0, 3);
+    if (!items.length) {
+      box.innerHTML = '<div class="polaroid p1 checkerboard"></div>';
+      return;
+    }
+    box.innerHTML = '';
+    items.forEach((f, idx) => {
+      const card = document.createElement('div');
+      card.className = 'polaroid p' + idx + ' checkerboard';
+      card.innerHTML = '<img alt="">';
+      card.querySelector('img').src = frameUrl(f);
+      box.appendChild(card);
+    });
   }
   function clearShots() {
     st.shots.forEach((s) => { try { URL.revokeObjectURL(s.url); } catch (_e) {} });
@@ -108,28 +126,11 @@
       await $('cam-video').play().catch(() => {});
     } catch (_e) { $('cam-fallback').classList.remove('hidden'); }
   }
-  function renderFrames() {
-    const grid = $('frame-grid'); grid.innerHTML = '';
-    if (!st.frames.length) { grid.innerHTML = '<p style="padding:12px">' + I18n.t('noFrames') + '</p>'; $('btn-to-capture').disabled = true; return; }
-    if (!st.frames.some((f) => f.id === st.frameId)) st.frameId = st.frames[0].id;
-    $('btn-to-capture').disabled = false;
-    st.frames.forEach((f) => {
-      const card = document.createElement('button');
-      card.type = 'button'; card.className = 'frame-card' + (f.id === st.frameId ? ' selected' : '');
-      card.innerHTML = '<div class="frame-thumb checkerboard"><img alt=""></div><span class="frame-title"></span><span class="frame-tag"></span>';
-      card.querySelector('img').src = frameUrl(f);
-      card.querySelector('.frame-title').textContent = f.name || 'Frame';
-      card.querySelector('.frame-tag').textContent = I18n.t(f.layout === 'dual-strip' ? 'layoutStrip' : 'layoutGrid');
-      card.onclick = () => { unlockAudio(); tone(580, 0.05, 'sine', 0.08); st.frameId = f.id; renderFrames(); };
-      grid.appendChild(card);
-    });
-  }
   function enterCaptureStage() {
-    const frame = curFrame(), total = st.captureMode === '4-direct' ? 4 : 6;
-    $('cam-guide').classList.toggle('strip', Boolean(frame && frame.layout === 'dual-strip'));
+    const total = st.captureMode === '4-direct' ? 4 : 6;
     $('capture-shot-pill').textContent = I18n.t('shotProgress', { n: 1, total });
     $('capture-copies-pill').textContent = copiesText(st.session && st.session.copies);
-    $('cam-start-bar').classList.remove('hidden'); $('countdown-box').classList.add('hidden'); $('btn-back-frame').classList.remove('hidden');
+    $('cam-start-bar').classList.remove('hidden'); $('countdown-box').classList.add('hidden');
     setStage('CAPTURE'); startCamera();
   }
   function snapShot() {
@@ -149,7 +150,7 @@
     if (st.stage !== 'CAPTURE' || st.isCapturing || !st.session || (!st.demo && !st.stream)) return;
     unlockAudio();
     const runId = ++st.runId; st.isCapturing = true; clearShots();
-    $('cam-start-bar').classList.add('hidden'); $('btn-back-frame').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
+    $('cam-start-bar').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
     try {
       await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
       const total = st.captureMode === '4-direct' ? 4 : 6;
@@ -160,7 +161,9 @@
         $('countdown-box').classList.remove('hidden');
         for (let c = 3; c >= 1; c--) {
           if (st.runId !== runId) return;
-          $('countdown-num').textContent = String(c); tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22); await sleep(850);
+          const numEl = $('countdown-num'); numEl.textContent = String(c);
+          numEl.style.animation = 'none'; void numEl.offsetWidth; numEl.style.animation = '';
+          tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22); await sleep(850);
         }
         if (st.runId !== runId) return;
         $('countdown-box').classList.add('hidden'); playShutter();
@@ -169,13 +172,13 @@
         if (st.runId !== runId) { URL.revokeObjectURL(shot.url); return; }
         st.shots.push(shot);
         const thumb = document.createElement('img'); thumb.src = shot.url; $('capture-strip').appendChild(thumb);
-        await sleep(800);
+        await sleep(750);
       }
       if (st.runId !== runId) return;
       st.isCapturing = false; st.picked = [0, 1, 2, 3]; stopCamera(); enterStudioStage();
     } catch (_e) {
       if (st.runId !== runId) return;
-      st.isCapturing = false; $('cam-start-bar').classList.remove('hidden'); $('btn-back-frame').classList.remove('hidden');
+      st.isCapturing = false; $('cam-start-bar').classList.remove('hidden');
     }
   }
   function loadFrameImg(url) {
@@ -200,6 +203,19 @@
     if (fi) ctx.drawImage(fi, 0, 0, cv.width, cv.height);
   }
   function renderStudio() {
+    if (!st.frames.some((f) => f.id === st.frameId) && st.frames[0]) st.frameId = st.frames[0].id;
+    $('studio-copies-pill').textContent = copiesText(st.session && st.session.copies);
+    const fpr = $('frame-picker-row'); fpr.innerHTML = '';
+    if (!st.frames.length) fpr.innerHTML = '<span class="bar-sub">' + I18n.t('noFrames') + '</span>';
+    st.frames.forEach((f) => {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'fp-card' + (f.id === st.frameId ? ' selected' : '');
+      btn.innerHTML = '<div class="fp-thumb checkerboard"><img alt=""></div><span class="fp-name"></span>';
+      btn.querySelector('img').src = frameUrl(f);
+      btn.querySelector('.fp-name').textContent = f.name || 'Frame';
+      btn.onclick = () => { unlockAudio(); tone(560, 0.04, 'sine', 0.08); st.frameId = f.id; renderStudio(); };
+      fpr.appendChild(btn);
+    });
     const isPick6 = st.captureMode !== '4-direct' && st.shots.length > 4;
     $('pick-section').classList.toggle('hidden', !isPick6);
     $('studio-hint').textContent = isPick6 ? I18n.t('pick4Hint', { total: st.shots.length }) : '';
@@ -233,7 +249,7 @@
     $('btn-confirm-complete').disabled = st.picked.some((v) => v === null || !st.shots[v]);
     drawStudioCanvas();
   }
-  function enterStudioStage() { st.fromStudio = false; setStage('SELECT_FILTER'); renderStudio(); }
+  function enterStudioStage() { setStage('SELECT_FILTER'); renderStudio(); }
 
   async function submitComplete() {
     if (!st.session || st.picked.some((v) => v === null || !st.shots[v])) return;
@@ -279,7 +295,7 @@
     }, 1000);
   }
   function enterStandby() {
-    st.runId += 1; st.isCapturing = false; st.session = null; st.fromStudio = false; st.retakeUsed = false;
+    st.runId += 1; st.isCapturing = false; st.session = null; st.retakeUsed = false;
     if (st.autoTimer) { clearInterval(st.autoTimer); st.autoTimer = null; }
     stopCamera(); clearShots();
     $('processing-overlay').classList.add('hidden'); $('countdown-box').classList.add('hidden');
@@ -289,16 +305,15 @@
     const same = st.session && session && st.session.id === session.id;
     st.session = session || st.session;
     if (!same || st.stage === 'STANDBY' || st.stage === 'RESULT') {
-      st.runId += 1; st.isCapturing = false; st.retakeUsed = false; st.fromStudio = false;
-      clearShots(); $('frame-copies-pill').textContent = copiesText(st.session && st.session.copies);
-      setStage('FRAME'); renderFrames();
+      st.runId += 1; st.isCapturing = false; st.retakeUsed = false;
+      clearShots(); enterCaptureStage();
     }
   }
   function applyState(d) {
     if (!d) return;
     if (d.theme === 'darkroom' || d.theme === 'gallery' || d.theme === 'zine') document.documentElement.dataset.theme = d.theme;
     if (d.captureMode) st.captureMode = d.captureMode;
-    if (d.shopName) { $('standby-shop').textContent = d.shopName; $('frame-shop-sub').textContent = d.shopName; }
+    if (d.shopName) { $('standby-shop').textContent = d.shopName; $('capture-shop-pill').textContent = d.shopName; }
     if (d.eventName) $('standby-event').textContent = d.eventName;
     if (d.lastCompletedSession) st.lastSession = d.lastCompletedSession;
     if (d.state === 'STANDBY') { if (st.stage !== 'STANDBY') enterStandby(); }
@@ -306,7 +321,12 @@
     else if (d.state === 'RESULT') enterResultStage(d.lastCompletedSession || d.activeSession, null, d.remainingSeconds);
   }
   async function fetchState() { try { const r = await fetch('/api/state', { cache: 'no-store' }); if (r.ok) applyState(await r.json()); } catch (_e) {} }
-  async function fetchFrames() { try { const r = await fetch('/api/frames?active=true', { cache: 'no-store' }); if (r.ok) { st.frames = (await r.json()).frames || []; if (st.stage === 'FRAME') renderFrames(); } } catch (_e) {} }
+  async function fetchFrames() {
+    try {
+      const r = await fetch('/api/frames?active=true', { cache: 'no-store' });
+      if (r.ok) { st.frames = (await r.json()).frames || []; renderStandbyShowcase(); if (st.stage === 'SELECT_FILTER') renderStudio(); }
+    } catch (_e) {}
+  }
   function connectWs() {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?role=kiosk');
     ws.onopen = () => { st.wsOk = true; $('conn-status').className = 'conn-status ok'; $('conn-text').textContent = I18n.t('wsConnected'); fetchState(); fetchFrames(); };
@@ -330,9 +350,6 @@
   });
   $('btn-lang').onclick = () => $('lang-modal').classList.remove('hidden');
   $('lang-modal').onclick = (e) => { if (e.target === $('lang-modal')) $('lang-modal').classList.add('hidden'); };
-  $('btn-to-capture').onclick = () => { if (st.fromStudio && st.shots.length >= 4) enterStudioStage(); else enterCaptureStage(); };
-  $('btn-back-frame').onclick = () => { stopCamera(); setStage('FRAME'); renderFrames(); };
-  $('btn-studio-frame').onclick = () => { st.fromStudio = true; setStage('FRAME'); renderFrames(); };
   $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
   $('btn-start-shoot').onclick = runCaptureSequence;
   $('btn-retake').onclick = () => { st.retakeUsed = true; clearShots(); enterCaptureStage(); };
@@ -348,12 +365,11 @@
     if ((e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') || e.repeat) return;
     const now = Date.now(); if (now - st.lastKey < 350) return; st.lastKey = now;
     if (st.stage === 'STANDBY') { e.preventDefault(); return; }
-    if (st.stage === 'FRAME') { e.preventDefault(); $('btn-to-capture').click(); }
-    else if (st.stage === 'CAPTURE' && !st.isCapturing) { e.preventDefault(); runCaptureSequence(); }
+    if (st.stage === 'CAPTURE' && !st.isCapturing) { e.preventDefault(); runCaptureSequence(); }
     else if (st.stage === 'RESULT') { e.preventDefault(); $('btn-finish').click(); }
   });
   setInterval(() => {
-    if (st.session && st.session.id && (st.stage === 'FRAME' || st.stage === 'CAPTURE' || st.stage === 'SELECT_FILTER')) {
+    if (st.session && st.session.id && (st.stage === 'CAPTURE' || st.stage === 'SELECT_FILTER')) {
       fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/heartbeat', { method: 'POST' }).catch(() => {});
     }
   }, 30000);

@@ -4,7 +4,7 @@
 }
 .dl-head, .dl-card {
   background: var(--surface); border: var(--border-w) solid var(--border);
-  border-radius: var(--radius); padding: 14px;
+  border-radius: var(--radius); padding: 14px; animation: popIn 0.25s ease-out;
 }
 .dl-head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .dl-head h1 { margin: 0; font-size: 1.25rem; font-weight: 800; }

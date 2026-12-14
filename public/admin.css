@@ -7,7 +7,7 @@
 .btn-sm { min-height: 34px; padding: 5px 10px; font-size: 0.82rem; }
 .btn-unlock { width: 100%; min-height: 58px; font-size: 1.12rem; font-weight: 800; margin: 10px 0 6px; }
 
-.panel { background: var(--surface); border: var(--border-w) solid var(--border); border-radius: var(--radius); padding: 14px; }
+.panel { background: var(--surface); border: var(--border-w) solid var(--border); border-radius: var(--radius); padding: 14px; animation: popIn 0.22s ease-out; }
 .panel h2 { margin: 0 0 10px; font-size: 1.02rem; }
 .p-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .p-head h2 { margin: 0; }
