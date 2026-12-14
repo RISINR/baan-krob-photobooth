@@ -19,21 +19,31 @@
         <div class="standby-main">
           <div class="mascot-row" aria-hidden="true">
             <span class="sparkle-star s1">✦</span>
-            <svg class="cam-mascot" viewBox="0 0 72 56" width="76" height="60" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="13" width="60" height="38" rx="8"/><path d="M22 13l5-7h18l5 7"/>
-              <circle cx="36" cy="32" r="11"/><circle cx="36" cy="32" r="4.5" fill="currentColor"/>
-              <circle cx="54" cy="22" r="2.2" fill="currentColor"/>
+            <svg class="cam-mascot" viewBox="0 0 88 68" width="90" height="70" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="64" y="10" width="12" height="6" rx="3" fill="var(--blush)" stroke="currentColor"/>
+              <rect x="8" y="16" width="72" height="44" rx="14" fill="var(--surface-2)"/>
+              <path d="M27 16l6-8h22l6 8" fill="var(--surface-2)"/>
+              <circle cx="44" cy="37" r="15" fill="var(--butter)"/>
+              <circle cx="44" cy="37" r="10.5" fill="var(--surface)"/>
+              <path d="M38 30l3-2" stroke="var(--ink)" stroke-width="2"/>
+              <g class="mascot-eyes">
+                <circle cx="24" cy="33" r="2.6" fill="currentColor" stroke="none"/>
+                <circle cx="64" cy="33" r="2.6" fill="currentColor" stroke="none"/>
+              </g>
+              <circle cx="21" cy="39" r="3.4" fill="var(--blush)" opacity="0.8" stroke="none"/>
+              <circle cx="67" cy="39" r="3.4" fill="var(--blush)" opacity="0.8" stroke="none"/>
+              <path d="M39 45q5 4 10 0" stroke="currentColor" stroke-width="2.2"/>
             </svg>
-            <span class="sparkle-star s2">✦</span>
+            <span class="sparkle-star s2">♥</span>
           </div>
           <p class="poster-event" id="standby-event">February Street Art Event</p>
           <h1 class="poster-shop" id="standby-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
           <div class="status-banner" data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</div>
           <p class="poster-sub" data-i18n="standbySub">ถ่ายสนุกก่อน แล้วค่อยเลือกกรอบและโทนสีได้เต็มตา</p>
           <div class="steps-row">
-            <span class="pill" data-i18n="stepShoot">1. ถ่ายรูป</span>
-            <span class="pill" data-i18n="stepDecorate">2. เลือกกรอบ &amp; โทน</span>
-            <span class="pill" data-i18n="stepGet">3. รับภาพ + QR</span>
+            <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="14" r="3.5"/></svg><span data-i18n="stepShoot">1. ถ่ายรูป</span></span>
+            <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg><span data-i18n="stepDecorate">2. เลือกกรอบ &amp; โทน</span></span>
+            <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg><span data-i18n="stepGet">3. รับภาพ + QR</span></span>
           </div>
         </div>
         <div class="standby-showcase" id="standby-showcase" aria-hidden="true"></div>
@@ -102,7 +112,7 @@
               <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
               <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว GIF</button>
             </div>
-            <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
+            <div class="result-view-box"><span class="res-spark s1" aria-hidden="true">✦</span><span class="res-spark s2" aria-hidden="true">✦</span><span class="res-spark s3" aria-hidden="true">♥</span><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
           </div>
           <div class="result-side-pane">
             <div class="qr-box">
@@ -117,7 +127,7 @@
       </div>
     </section>
 
-    <div class="overlay hidden" id="processing-overlay"><div class="modal-card"><div class="spinner"></div><p data-i18n="processing">กำลังแต่งรูปและสร้างไฟล์...</p></div></div>
+    <div class="overlay hidden" id="processing-overlay"><div class="modal-card"><div class="dev-anim" aria-hidden="true"><div class="dev-slot"></div><div class="dev-polaroid"><span>◡‿◡</span></div><span class="dev-spark s1">✦</span><span class="dev-spark s2">♥</span></div><p data-i18n="processing">กำลังแต่งรูปและสร้างไฟล์...</p></div></div>
     <div class="overlay hidden" id="lang-modal"><div class="modal-card lang-modal-card"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><div class="lang-grid" id="lang-grid"></div></div></div>
     <div class="cam-flash" id="cam-flash"></div>
   </div>

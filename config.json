@@ -1,5 +1,5 @@
 {
-  "port": 3000,
+  "port": 3458,
   "hostIp": "",
   "adminPin": "1234",
   "shopName": "บ้านกรอบ อาร์ต แอนด์ เฟรม",
@@ -18,7 +18,7 @@
   "allowRetake": true,
   "defaultFilter": "natural",
   "filterBrightness": 1.03,
-  "filterContrast": 1.0,
+  "filterContrast": 1,
   "filterSaturation": 1.06,
   "gifEnabled": true,
   "gifDelayMs": 650,

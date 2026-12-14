@@ -1,16 +1,22 @@
 :root, [data-theme="darkroom"] {
-  --bg: #111113; --surface: #1b1b1f; --surface-2: #25252b; --ink: #f5f5f4; --muted: #a1a1aa;
-  --accent: #fafafa; --accent-ink: #111113; --border: #2e2e34; --border-w: 1px; --radius: 8px;
-  --ok: #22c55e; --warn: #eab308; --err: #ef4444;
+  --bg: #171312; --surface: #231d1b; --surface-2: #302824; --ink: #fcf7f0; --muted: #c2b3a6;
+  --accent: #ffd166; --accent-ink: #24190e; --border: #463a34; --border-w: 1.5px; --radius: 20px;
+  --butter: #ffe599; --blush: #ff9ebb; --mint: #7ee0c6; --lip: #c89420; --lip-soft: #14100e;
+  --tape: rgba(255, 229, 153, 0.72); --tape-2: rgba(255, 158, 187, 0.72);
+  --ok: #4ade80; --warn: #fbbf24; --err: #fb7185;
 }
 [data-theme="gallery"] {
-  --bg: #f6f4ef; --surface: #ffffff; --surface-2: #ede9e0; --ink: #18181b; --muted: #6b665d;
-  --accent: #18181b; --accent-ink: #ffffff; --border: #d6d0c4; --border-w: 1px; --radius: 6px;
-  --ok: #15803d; --warn: #b45309; --err: #dc2626;
+  --bg: #fbf5eb; --surface: #fffdf9; --surface-2: #f3e9dc; --ink: #2c211b; --muted: #7a6a5e;
+  --accent: #d95b3c; --accent-ink: #fffdf9; --border: #e3d3c0; --border-w: 1.5px; --radius: 20px;
+  --butter: #ffe38f; --blush: #ffb3c6; --mint: #97e3c9; --lip: #a53d24; --lip-soft: #cfbda8;
+  --tape: rgba(255, 227, 143, 0.82); --tape-2: rgba(151, 227, 201, 0.78);
+  --ok: #15803d; --warn: #d97706; --err: #dc2626;
 }
 [data-theme="zine"] {
-  --bg: #ffffff; --surface: #f4f4f0; --surface-2: #e6e6df; --ink: #111111; --muted: #52525b;
-  --accent: #dc2626; --accent-ink: #ffffff; --border: #111111; --border-w: 2px; --radius: 0px;
+  --bg: #fffdf0; --surface: #fff7e0; --surface-2: #f7ead0; --ink: #1e1815; --muted: #66594f;
+  --accent: #e6396b; --accent-ink: #ffffff; --border: #261e1a; --border-w: 2px; --radius: 14px;
+  --butter: #ffd166; --blush: #ff9ebb; --mint: #6ee7b7; --lip: #a81c45; --lip-soft: #261e1a;
+  --tape: rgba(255, 209, 102, 0.85); --tape-2: rgba(110, 231, 183, 0.82);
   --ok: #15803d; --warn: #ca8a04; --err: #dc2626;
 }
 *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -24,20 +30,20 @@ button, input, select { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 48px; padding: 10px 18px; border: var(--border-w) solid var(--border);
-  border-radius: var(--radius); background: var(--surface-2); color: var(--ink);
-  font-weight: 700; text-decoration: none; cursor: pointer;
+  min-height: 52px; padding: 10px 20px; border: var(--border-w) solid var(--border);
+  border-bottom: 4px solid var(--lip-soft); border-radius: 999px; background: var(--surface-2);
+  color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer;
   transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
 }
 .btn:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); }
-.btn:active:not(:disabled) { transform: scale(0.95); }
+.btn:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 2px; padding-bottom: 12px; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--lip); border-bottom-color: var(--lip); }
 .btn-ghost { background: transparent; color: var(--ink); }
-.btn-danger { background: var(--err); color: #ffffff; border-color: var(--err); }
+.btn-danger { background: var(--err); color: #ffffff; border-color: #9f1239; border-bottom-color: #9f1239; }
 .pill {
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
-  border: var(--border-w) solid var(--border); border-radius: var(--radius);
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
+  border: var(--border-w) solid var(--border); border-radius: 999px;
   background: var(--surface-2); font-size: 0.88rem; font-weight: 600;
 }
 .checkerboard {
@@ -50,6 +56,8 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes wiggle { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
 @keyframes sparkle { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
 @keyframes softPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.72; transform: scale(0.97); } }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes devSlide { 0%, 15% { transform: translateY(-32px) rotate(-2deg); opacity: 0.4; } 55%, 85% { transform: translateY(6px) rotate(1deg); opacity: 1; } 100% { transform: translateY(-32px) rotate(-2deg); opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
