@@ -36,7 +36,7 @@ function buildDateStampSvg() {
   const d = new Date();
   const label = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}">
-    <text x="1186" y="1720" text-anchor="end" font-family="Arial,sans-serif" font-size="22" font-weight="bold" letter-spacing="2" fill="#2c2420" stroke="#ffffff" stroke-width="4" paint-order="stroke" opacity="0.82">${label}</text>
+    <text x="1186" y="1720" text-anchor="end" font-family="'Consolas','Courier New',monospace" font-size="22" font-weight="bold" letter-spacing="2" fill="#2c2420" stroke="#ffffff" stroke-width="4" paint-order="stroke" opacity="0.82">${label}</text>
   </svg>`);
 }
 
@@ -116,7 +116,7 @@ async function generateCalibrationSheet(outputPath) {
   if (!outputPath) throw new Error('generateCalibrationSheet requires outputPath');
   ensureDir(outputPath);
   const gridBoxes = LAYOUTS['4-grid'].slots
-    .map((s, i) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#2563eb" stroke-width="2"/><text x="${s.x + 14}" y="${s.y + 30}" font-family="Arial,sans-serif" font-size="18" fill="#2563eb">4-GRID #${i + 1} (${s.width}x${s.height})</text>`).join('');
+    .map((s, i) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#2563eb" stroke-width="2"/><text x="${s.x + 14}" y="${s.y + 30}" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="18" fill="#2563eb">4-GRID #${i + 1} (${s.width}x${s.height})</text>`).join('');
   const stripBoxes = LAYOUTS['dual-strip'].slots
     .map((s) => `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="8 6"/>`).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
@@ -127,8 +127,8 @@ async function generateCalibrationSheet(outputPath) {
     <line x1="0" y1="${CANVAS_HEIGHT}" x2="70" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/><line x1="${CANVAS_WIDTH}" y1="${CANVAS_HEIGHT}" x2="${CANVAS_WIDTH - 70}" y2="${CANVAS_HEIGHT - 70}" stroke="#111111" stroke-width="2"/>
     <line x1="620" y1="0" x2="620" y2="${CANVAS_HEIGHT}" stroke="#dc2626" stroke-width="2" stroke-dasharray="14 8"/>
     ${gridBoxes}${stripBoxes}
-    <text x="620" y="64" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="bold" fill="#111111">BAAN KROB A6 CALIBRATION • 1240x1748 @ 300 DPI</text>
-    <text x="620" y="1690" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" font-weight="bold" fill="#111111">105 x 148 mm</text>
+    <text x="620" y="64" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="28" font-weight="bold" fill="#111111">BAAN KROB A6 CALIBRATION • 1240x1748 @ 300 DPI</text>
+    <text x="620" y="1690" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="24" font-weight="bold" fill="#111111">105 x 148 mm</text>
   </svg>`;
   await sharp(Buffer.from(svg)).withMetadata({ density: DPI }).png().toFile(outputPath);
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, dpi: DPI, outputPath };

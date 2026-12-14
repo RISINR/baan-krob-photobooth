@@ -1,4 +1,6 @@
 :root, [data-theme="darkroom"] {
+  --font-sans: 'IBM Plex Sans Thai', 'Noto Sans Lao', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'Prompt', 'IBM Plex Sans Thai', 'Noto Sans Lao', sans-serif;
   --bg: #171312; --surface: #231d1b; --surface-2: #302824; --ink: #fcf7f0; --muted: #d1c3b6;
   --accent: #ffd166; --accent-ink: #24190e; --border: #463a34; --border-w: 1.5px; --radius: 6px; --radius-sm: 4px;
   --butter: #ffe599; --blush: #ff9ebb; --mint: #7ee0c6; --lip: #c89420; --lip-soft: #14100e;
@@ -22,8 +24,9 @@
 *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {
   margin: 0; padding: 0; background: var(--bg); color: var(--ink);
-  font-family: 'Noto Sans Thai', 'Sarabun', 'Sukhumvit Set', 'Segoe UI', Tahoma, sans-serif;
-  line-height: 1.4;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 img, svg { display: block; max-width: 100%; }
 button, input, select { font: inherit; color: inherit; }
@@ -32,7 +35,7 @@ button, input, select { font: inherit; color: inherit; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 50px; padding: 10px 18px; border: var(--border-w) solid var(--border);
   border-bottom: 4px solid var(--lip-soft); border-radius: var(--radius);
-  background: var(--surface-2); color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer;
+  background: var(--surface-2); color: var(--ink); font-weight: 600; letter-spacing: 0.005em; text-decoration: none; cursor: pointer;
   transition: transform 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
 }
 .btn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--accent); }
@@ -44,7 +47,7 @@ button, input, select { font: inherit; color: inherit; }
 .pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
   border: var(--border-w) solid var(--border); border-radius: var(--radius-sm);
-  background: var(--surface-2); font-size: 0.86rem; font-weight: 600;
+  background: var(--surface-2); font-size: 0.86rem; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .checkerboard {
   background: repeating-conic-gradient(#d4d4d8 0% 25%, #ffffff 0% 50%) 50% / 16px 16px;
