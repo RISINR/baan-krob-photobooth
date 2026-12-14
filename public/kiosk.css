@@ -24,7 +24,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
   gap: clamp(20px, 4vw, 48px); align-items: center;
   background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 22px 22px, var(--surface);
   border: var(--border-w) solid var(--border); border-bottom: 5px solid var(--lip-soft);
-  border-radius: calc(var(--radius) + 6px); padding: clamp(26px, 4.5vw, 52px);
+  border-radius: var(--radius); padding: clamp(26px, 4.5vw, 52px);
 }
 .standby-main { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
 .mascot-row { display: inline-flex; align-items: center; gap: 14px; }
@@ -36,8 +36,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 .poster-shop { margin: 0; font-size: clamp(2.1rem, 4.4vw, 3.6rem); font-weight: 900; line-height: 1.12; }
 .status-banner {
   display: inline-flex; align-items: center; gap: 10px;
-  padding: 11px 22px; background: var(--surface-2); color: var(--ink);
-  border: 2px dashed var(--accent); border-radius: 999px;
+  padding: 10px 20px; background: var(--surface-2); color: var(--ink);
+  border: 2px dashed var(--accent); border-radius: var(--radius-sm);
   font-size: clamp(1rem, 1.9vw, 1.28rem); font-weight: 800;
 }
 .status-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--ok); flex-shrink: 0; animation: softPulse 2s ease-in-out infinite; }
@@ -48,11 +48,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 .standby-showcase { position: relative; min-height: 300px; display: flex; align-items: center; justify-content: center; }
 .polaroid {
   position: relative; width: clamp(130px, 16vw, 185px); aspect-ratio: 1240 / 1748; padding: 10px 10px 26px;
-  background: #fffdf8; border: var(--border-w) solid var(--border); border-radius: 10px;
+  background: #fffdf8; border: var(--border-w) solid var(--border); border-radius: 3px;
 }
 .polaroid::before {
   content: ''; position: absolute; top: -10px; left: 50%; width: 54px; height: 16px;
-  background: var(--tape); border-radius: 3px; transform: translateX(-50%) rotate(-5deg); pointer-events: none;
+  background: var(--tape); border-radius: 1px; transform: translateX(-50%) rotate(-5deg); pointer-events: none;
 }
 .polaroid.p1::before { background: var(--tape-2); transform: translateX(-50%) rotate(4deg); }
 .polaroid img { width: 100%; height: 100%; object-fit: contain; }
@@ -96,29 +96,29 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
   background: var(--surface); border: var(--border-w) solid var(--border); border-radius: var(--radius); padding: 12px 14px;
 }
 .ctrl-label { margin: 0 0 6px; font-size: 0.92rem; font-weight: 800; }
-.frame-picker-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 7px; }
+.frame-picker-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 7px; }
 .fp-card {
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px;
   border: var(--border-w) solid var(--border); border-bottom: 3px solid var(--lip-soft);
   border-radius: var(--radius); background: var(--surface-2); cursor: pointer;
 }
 .fp-card.selected { border-color: var(--accent); outline: 2px solid var(--accent); }
-.fp-thumb { width: 100%; aspect-ratio: 1240 / 1748; max-height: 62px; overflow: hidden; border-radius: 6px; background: #e8e2d8; padding: 2px; }
+.fp-thumb { width: 100%; aspect-ratio: 1240 / 1748; max-height: 62px; overflow: hidden; border-radius: var(--radius-sm); background: #e8e2d8; padding: 2px; }
 .fp-thumb img { width: 100%; height: 100%; object-fit: contain; }
 .fp-name { font-size: 0.72rem; font-weight: 700; text-align: center; line-height: 1.2; word-break: keep-all; overflow-wrap: break-word; }
 .slot-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
-.slot-pill { min-height: 34px; padding: 4px 6px; font-size: 0.78rem; border-radius: 999px; }
+.slot-pill { min-height: 34px; padding: 4px 6px; font-size: 0.78rem; border-radius: var(--radius-sm); }
 .slot-pill.active { background: var(--accent); color: var(--accent-ink); border-color: var(--lip); }
 .pick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .pick-item {
-  position: relative; padding: 0; border: var(--border-w) solid var(--border); border-radius: var(--radius);
+  position: relative; padding: 0; border: var(--border-w) solid var(--border); border-radius: var(--radius-sm);
   overflow: hidden; cursor: pointer; background: var(--surface-2); aspect-ratio: 4 / 3;
 }
 .pick-item.picked { border-color: var(--accent); outline: 2px solid var(--accent); }
 .pick-item img { width: 100%; height: 100%; object-fit: cover; }
 .pick-badge {
-  position: absolute; top: 5px; left: 5px; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
-  background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 0.9rem; border-radius: 999px;
+  position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 0.85rem; border-radius: var(--radius-sm);
 }
 .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .filter-btn { min-height: 44px; padding: 6px 12px; }
@@ -141,12 +141,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 }
 .qr-box::before {
   content: ''; position: absolute; top: -9px; left: 50%; width: 58px; height: 16px;
-  background: var(--tape-2); border-radius: 3px; transform: translateX(-50%) rotate(-3deg); pointer-events: none;
+  background: var(--tape-2); border-radius: 1px; transform: translateX(-50%) rotate(-3deg); pointer-events: none;
 }
 .qr-pair { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; }
 .qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .qr-step { font-size: 0.8rem; font-weight: 700; color: var(--ink); }
-.qr-box img { width: min(176px, 24vh); height: auto; background: #fff; padding: 8px; border-radius: 12px; animation: floatSoft 3.8s ease-in-out infinite; }
+.qr-box img { width: min(176px, 24vh); height: auto; background: #fff; padding: 8px; border-radius: var(--radius-sm); animation: floatSoft 3.8s ease-in-out infinite; }
 .qr-hint { margin: 0; font-size: 0.92rem; color: var(--muted); }
 .qr-url { font-size: 0.8rem; color: var(--muted); word-break: break-all; }
 
@@ -156,10 +156,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 .btn-sm { min-height: 36px; padding: 6px 12px; font-size: 0.84rem; }
 .modal-card { background: var(--surface); border: var(--border-w) solid var(--border); border-bottom: 4px solid var(--lip-soft); border-radius: var(--radius); padding: 26px; text-align: center; min-width: min(360px, 90vw); animation: popIn 0.2s ease-out; }
 .dev-anim { position: relative; width: 112px; height: 104px; margin: 0 auto 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-.dev-slot { position: absolute; top: 8px; left: 16px; right: 16px; height: 10px; border-radius: 999px; background: var(--ink); z-index: 2; }
+.dev-slot { position: absolute; top: 8px; left: 16px; right: 16px; height: 10px; border-radius: 2px; background: var(--ink); z-index: 2; }
 .dev-polaroid {
   width: 56px; height: 68px; margin-top: 14px; background: #fffdf8; color: #2c211b; border: 2px solid var(--ink);
-  border-radius: 6px; padding: 6px 5px 14px; display: flex; align-items: center; justify-content: center;
+  border-radius: 3px; padding: 6px 5px 14px; display: flex; align-items: center; justify-content: center;
   font-weight: 800; font-size: 0.9rem; animation: devSlide 2.2s ease-in-out infinite;
 }
 .dev-polaroid span { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: var(--blush); border-radius: 3px; }
@@ -175,7 +175,5 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 @media (max-aspect-ratio: 11/10), (max-width: 860px) {
   .standby-hero { grid-template-columns: 1fr; padding: 24px; gap: 18px; }
   .standby-showcase { min-height: 190px; }
-  .studio-layout, .result-layout { grid-template-columns: 1fr; }
-  .studio-preview-pane { max-height: 40vh; }
-  .result-media-pane { max-height: 44vh; }
+  .studio-layout, .result-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 36dvh) minmax(0, 1fr); }
 }

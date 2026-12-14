@@ -56,14 +56,27 @@ function createApp(options = {}) {
   const storage = createStorage({ dataDir: configManager.get().dataDir, starterFramesDir });
   const validTokens = new Set(), failedLogins = new Map();
 
-  const verifyPin = (pin) => {
-    const exp = String(configManager.get().adminPin || ''), got = String(pin ?? '');
-    return Boolean(exp) && got.length === exp.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(exp));
+  const verifySecret = (expected, got) => {
+    const exp = String(expected || ''), val = String(got ?? '');
+    return Boolean(exp) && val.length === exp.length && crypto.timingSafeEqual(Buffer.from(val), Buffer.from(exp));
   };
+  const verifyPin = (pin) => verifySecret(configManager.get().adminPin, pin);
   const requireAdmin = (req, res, next) => {
     const hdr = req.headers.authorization || '';
     const token = hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : (req.query?.token || '');
     return token && validTokens.has(token) ? next() : fail(res, 401, 'กรุณาเข้าสู่ระบบผู้ดูแล');
+  };
+  const requirePairingCode = (req, res, next) => (verifySecret(configManager.get().pairingCode, req.headers['x-pairing-code']) ? next() : fail(res, 401, 'รหัสจับคู่ตู้ไม่ถูกต้อง'));
+  const defaultPriceForCopies = (copies, cfg = configManager.get()) => (copies === 2 ? cfg.price2Copies : copies === 1 ? cfg.price1Copy : cfg.priceDigital);
+  const parseUnlockInput = (body = {}) => {
+    const cfg = configManager.get(), copies = body.copies !== undefined ? Number(body.copies) : cfg.defaultCopies;
+    let revenue = defaultPriceForCopies(copies, cfg);
+    if (body.priceOverride !== undefined && body.priceOverride !== '' && body.priceOverride !== null) {
+      const ov = Number(body.priceOverride);
+      if (!Number.isFinite(ov) || ov < 0 || ov > 100000) throw Object.assign(new Error('ราคาต้องเป็นตัวเลข 0–100000'), { statusCode: 400 });
+      revenue = Math.round(ov);
+    }
+    return { copies, revenue, idleTimeoutSeconds: cfg.idleTimeoutSeconds };
   };
 
   let server = null, wss = null;
@@ -150,7 +163,7 @@ function createApp(options = {}) {
   }
 
   function recordSessionPrint(sessionId, copies) {
-    const updated = storage.incrementPrints(sessionId, copies);
+    const updated = storage.incrementPrints(sessionId, copies, configManager.get().costPerPrint);
     if (updated && stateMachine.getSnapshot().lastCompletedSession?.id === sessionId) stateMachine.setLastCompletedSession(updated);
     syncDash();
     return updated;
@@ -205,19 +218,22 @@ function createApp(options = {}) {
       finalPrint = await printer.printImage({ filePath: photoPath, copies: 0, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
     }
 
+    const printCount = finalPrint.printed ? activeSession.copies : 0;
+    const revenue = activeSession.revenue !== undefined ? activeSession.revenue : defaultPriceForCopies(activeSession.copies, cfg);
+    const cost = printCount * (Number(cfg.costPerPrint) || 0);
     const sessionRecord = {
-      id: sessionId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
+      id: sessionId, boothId: cfg.boothId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
       layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
-      copiesRequested: activeSession.copies, printCount: finalPrint.printed ? activeSession.copies : 0, printMode: cfg.printMode,
+      copiesRequested: activeSession.copies, printCount, revenue, cost, profit: revenue - cost, printMode: cfg.printMode,
       photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
       thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
       rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl,
       wifiSsid: cfg.wifiSsid || '', wifiQrDataUrl
     };
-    storage.addSession(sessionRecord);
-    stateMachine.finishResult(sessionId, cfg.autoLockSeconds, sessionRecord);
+    const savedSession = storage.addSession(sessionRecord);
+    stateMachine.finishResult(sessionId, cfg.autoLockSeconds, savedSession);
     syncState(); syncDash();
-    return res.json({ ok: true, session: sessionRecord, printResult: finalPrint, autoLockSeconds: cfg.autoLockSeconds });
+    return res.json({ ok: true, session: savedSession, printResult: finalPrint, autoLockSeconds: cfg.autoLockSeconds });
   });
 
   app.post('/api/sessions/:id/finish', (req, res) => {
@@ -264,11 +280,26 @@ function createApp(options = {}) {
   app.get('/api/admin/verify', requireAdmin, (req, res) => res.json({ ok: true }));
   app.post('/api/admin/unlock', requireAdmin, (req, res) => {
     try {
-      const copies = req.body?.copies !== undefined ? Number(req.body.copies) : 1;
-      const session = stateMachine.unlock({ copies, idleTimeoutSeconds: configManager.get().idleTimeoutSeconds });
+      const session = stateMachine.unlock(parseUnlockInput(req.body || {}));
       broadcast('UNLOCKED', { session, state: stateMachine.getState() }); syncState();
       res.json({ ok: true, state: stateMachine.getState(), session });
     } catch (err) { sendErr(res, err); }
+  });
+  app.get('/api/pair/status', requirePairingCode, (req, res) => {
+    const cfg = configManager.get(), stats = storage.getStats();
+    res.json({ ok: true, boothId: cfg.boothId, boothName: cfg.boothName, state: stateMachine.getState(), kioskCount: getKioskCount(), printMode: cfg.printMode, today: stats.today, totals: stats.totals });
+  });
+  app.post('/api/pair/unlock', requirePairingCode, (req, res) => {
+    try {
+      const session = stateMachine.unlock(parseUnlockInput(req.body || {}));
+      broadcast('UNLOCKED', { session, state: stateMachine.getState() }); syncState();
+      res.json({ ok: true, state: stateMachine.getState(), session });
+    } catch (err) { sendErr(res, err); }
+  });
+  app.post('/api/pair/reset', requirePairingCode, (req, res) => {
+    stateMachine.forceReset();
+    broadcast('FORCE_RESET', { state: stateMachine.getState() }); syncState();
+    res.json({ ok: true, state: stateMachine.getState() });
   });
   app.post('/api/admin/reset', requireAdmin, (req, res) => {
     stateMachine.forceReset();
@@ -329,6 +360,73 @@ function createApp(options = {}) {
     if (last && !storage.getSessionById(last.id)) stateMachine.setLastCompletedSession(storage.getLatestSession());
     syncDash();
     return res.json({ ok: true, ...result, usage: storage.getDiskUsage() });
+  });
+  app.get('/api/admin/analytics', requireAdmin, (req, res) => {
+    const range = ['today', '7d', '30d', 'month', 'all'].includes(req.query.range) ? req.query.range : '7d';
+    const { allRows, ...rest } = storage.getAnalytics(range);
+    res.json({ ok: true, range, ...rest });
+  });
+  app.get('/api/admin/analytics/export', requireAdmin, (req, res) => {
+    const range = ['today', '7d', '30d', 'month', 'all'].includes(req.query.range) ? req.query.range : '7d';
+    const { allRows } = storage.getAnalytics(range);
+    const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = ['วันที่,เวลา,รหัสรอบ,ตู้,ใบพิมพ์,รายรับ(บาท),ต้นทุน(บาท),กำไร(บาท),กรอบรูป,ฟิลเตอร์'];
+    for (const r of allRows) {
+      const tm = new Date(r.createdAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      lines.push([r.date, tm, r.id, r.boothId, r.printCount, r.revenue, r.cost, r.profit, r.frameName, r.filter].map(csvCell).join(','));
+    }
+    res.setHeader('Content-Disposition', `attachment; filename="baan-krob-analytics-${range}.csv"`);
+    res.type('text/csv; charset=utf-8').send('\uFEFF' + lines.join('\r\n'));
+  });
+  const callPeer = async (peer, endpoint, method = 'GET', body = null) => {
+    const res = await fetch(`${peer.url}${endpoint}`, {
+      method, headers: { 'X-Pairing-Code': peer.pairingCode, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(2000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Peer HTTP ${res.status}`);
+    return data;
+  };
+  app.get('/api/admin/peers', requireAdmin, async (req, res) => {
+    const cfg = configManager.get(), selfStats = storage.getStats();
+    const peers = await Promise.all(storage.getPeers().map(async (p) => {
+      try { const st = await callPeer(p, '/api/pair/status'); return { id: p.id, url: p.url, boothId: st.boothId || p.boothId, boothName: st.boothName || p.boothName, online: true, ...st }; }
+      catch (err) { return { id: p.id, url: p.url, boothId: p.boothId, boothName: p.boothName, online: false, error: err.message }; }
+    }));
+    const combinedToday = peers.reduce((acc, p) => {
+      if (p.today) { acc.sessionsCount += p.today.sessionsCount || 0; acc.printsCount += p.today.printsCount || 0; acc.revenue += p.today.revenue || 0; acc.cost += p.today.cost || 0; acc.profit += p.today.profit || 0; }
+      return acc;
+    }, { ...selfStats.today });
+    res.json({ ok: true, self: { boothId: cfg.boothId, boothName: cfg.boothName, pairingCode: cfg.pairingCode, lanUrl: getNet().lanUrl, state: stateMachine.getState(), kioskCount: getKioskCount(), today: selfStats.today }, peers, combinedToday });
+  });
+  app.post('/api/admin/peers', requireAdmin, async (req, res) => {
+    const rawUrl = String(req.body?.url || '').trim().replace(/\/+$/, ''), pairingCode = String(req.body?.pairingCode || '').trim();
+    if (!/^https?:\/\/.+/.test(rawUrl) || !pairingCode) return fail(res, 400, 'กรุณากรอก URL (http://...) และรหัสจับคู่');
+    try {
+      const st = await callPeer({ url: rawUrl, pairingCode }, '/api/pair/status');
+      if (st.boothId === configManager.get().boothId) return fail(res, 400, 'ไม่สามารถจับคู่กับตู้ตัวเองได้');
+      const peer = storage.addPeer({ url: rawUrl, boothId: st.boothId, boothName: st.boothName || rawUrl, pairingCode });
+      return res.status(201).json({ ok: true, peer: { id: peer.id, url: peer.url, boothId: peer.boothId, boothName: peer.boothName, online: true, ...st } });
+    } catch (err) { return fail(res, 400, `เชื่อมต่อตู้ไม่ได้: ${err.message}`); }
+  });
+  app.delete('/api/admin/peers/:id', requireAdmin, (req, res) => {
+    const removed = storage.removePeer(req.params.id);
+    return removed ? res.json({ ok: true }) : fail(res, 404, 'ไม่พบตู้ที่ระบุ');
+  });
+  app.post('/api/admin/peers/:id/unlock', requireAdmin, async (req, res) => {
+    const peer = storage.getPeers().find((p) => p.id === req.params.id);
+    if (!peer) return fail(res, 404, 'ไม่พบตู้ที่ระบุ');
+    try { res.json(await callPeer(peer, '/api/pair/unlock', 'POST', req.body || {})); } catch (err) { fail(res, 502, err.message); }
+  });
+  app.post('/api/admin/peers/:id/reset', requireAdmin, async (req, res) => {
+    const peer = storage.getPeers().find((p) => p.id === req.params.id);
+    if (!peer) return fail(res, 404, 'ไม่พบตู้ที่ระบุ');
+    try { res.json(await callPeer(peer, '/api/pair/reset', 'POST', {})); } catch (err) { fail(res, 502, err.message); }
+  });
+  app.post('/api/admin/pairing/regenerate', requireAdmin, (req, res) => {
+    const pairingCode = configManager.regeneratePairingCode();
+    syncDash();
+    res.json({ ok: true, pairingCode });
   });
   app.get('/api/admin/printers', requireAdmin, async (req, res) => {
     const cfg = configManager.get();

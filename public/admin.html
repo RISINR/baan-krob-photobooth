@@ -87,6 +87,7 @@
       </div>
       <nav class="tabs" role="tablist">
         <button type="button" class="tab-btn active" data-tab="control">ควบคุมตู้</button>
+        <button type="button" class="tab-btn" data-tab="analytics">สถิติ</button>
         <button type="button" class="tab-btn" data-tab="printer">เครื่องพิมพ์</button>
         <button type="button" class="tab-btn" data-tab="frames">กรอบรูป</button>
         <button type="button" class="tab-btn" data-tab="gallery">แกลเลอรี</button>
@@ -100,9 +101,13 @@
           <div class="p-head"><h2>ควบคุมรอบถ่ายภาพ</h2><span id="active-badge" class="pill hidden"></span></div>
           <label class="lbl">จำนวนรูปที่ต้องการพิมพ์</label>
           <div class="seg-3">
-            <button type="button" class="seg-btn active" data-copies="1">1 ใบ</button>
-            <button type="button" class="seg-btn" data-copies="2">2 ใบ</button>
-            <button type="button" class="seg-btn" data-copies="0">ไฟล์ดิจิทัลเท่านั้น</button>
+            <button type="button" class="seg-btn active" data-copies="1" id="copy-btn-1">1 ใบ (100฿)</button>
+            <button type="button" class="seg-btn" data-copies="2" id="copy-btn-2">2 ใบ (150฿)</button>
+            <button type="button" class="seg-btn" data-copies="0" id="copy-btn-0">ดิจิทัล (60฿)</button>
+          </div>
+          <div class="mt-sm">
+            <label class="lbl" for="unlock-price">ราคาจริงรอบนี้ (บาท — แก้ได้ถ้ามีส่วนลด/ถ่ายฟรี)</label>
+            <input id="unlock-price" class="inp" type="number" min="0" max="100000" value="100" />
           </div>
           <button type="button" id="unlock-btn" class="btn btn-primary btn-unlock">ปลดล็อกตู้ 1 รอบ</button>
           <p id="unlock-hint" class="muted sm center">พร้อมปลดล็อกสำหรับรอบถัดไป</p>
@@ -110,6 +115,41 @@
             <button type="button" id="reprint-latest-btn" class="btn">ปริ้นท์ซ้ำใบล่าสุด</button>
             <button type="button" id="reset-btn" class="btn btn-danger">รีเซ็ตหน้าจอตู้</button>
           </div>
+        </div>
+        <div id="peers-control-card" class="panel hidden">
+          <div class="p-head"><h2>ตู้ที่จับคู่ไว้ (Multi-Booth)</h2><button type="button" id="refresh-peers-btn" class="btn btn-sm">รีเฟรช</button></div>
+          <div id="peers-control-list" class="stack-sm"></div>
+        </div>
+      </section>
+
+      <section id="tab-analytics" class="tab-pane hidden">
+        <div class="panel">
+          <div class="p-head"><h2>สถิติ &amp; กำไรย้อนหลัง</h2><button type="button" id="an-export-btn" class="btn btn-sm">Export CSV</button></div>
+          <div class="seg-5">
+            <button type="button" class="seg-btn" data-range="today">วันนี้</button>
+            <button type="button" class="seg-btn active" data-range="7d">7 วัน</button>
+            <button type="button" class="seg-btn" data-range="30d">30 วัน</button>
+            <button type="button" class="seg-btn" data-range="month">เดือนนี้</button>
+            <button type="button" class="seg-btn" data-range="all">ทั้งหมด</button>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div class="panel stat-box"><span class="muted sm">กำไรสุทธิ</span><strong id="an-profit">0฿</strong></div>
+          <div class="panel stat-box"><span class="muted sm">รายรับรวม</span><strong id="an-rev">0฿</strong></div>
+          <div class="panel stat-box"><span class="muted sm">ต้นทุนพิมพ์</span><strong id="an-cost">0฿</strong></div>
+          <div class="panel stat-box"><span class="muted sm">จำนวนรอบ / กลุ่ม</span><strong id="an-sess">0</strong><span id="an-prints" class="muted sm">พิมพ์ 0 ใบ</span></div>
+        </div>
+        <div class="panel">
+          <h2>กราฟรายรับตามช่วงเวลา</h2>
+          <div id="an-chart" class="bar-chart"></div>
+        </div>
+        <div class="grid-2">
+          <div class="panel"><h2>กรอบยอดฮิต</h2><div id="an-frames" class="stack-sm"></div></div>
+          <div class="panel"><h2>ฟิลเตอร์ยอดฮิต</h2><div id="an-filters" class="stack-sm"></div></div>
+        </div>
+        <div class="panel">
+          <h2>รายการย้อนหลังล่าสุด</h2>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>วันที่</th><th>รอบ</th><th>พิมพ์</th><th>รายรับ</th><th>ต้นทุน</th><th>กำไร</th></tr></thead><tbody id="an-table"></tbody></table></div>
         </div>
       </section>
 
@@ -223,7 +263,31 @@
         </div>
 
         <div class="panel">
-          <h2>4. เครือข่าย &amp; QR ต่อ Wi-Fi ร้าน</h2>
+          <h2>4. ราคา &amp; ต้นทุนคำนวณกำไร (บาท)</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="s-price1Copy">ราคาพิมพ์ 1 ใบ</label><input id="s-price1Copy" class="inp" type="number" min="0" max="10000" /></div>
+            <div><label class="lbl" for="s-price2Copies">ราคาพิมพ์ 2 ใบ</label><input id="s-price2Copies" class="inp" type="number" min="0" max="10000" /></div>
+            <div><label class="lbl" for="s-priceDigital">ราคาไฟล์ดิจิทัล</label><input id="s-priceDigital" class="inp" type="number" min="0" max="10000" /></div>
+            <div><label class="lbl" for="s-costPerPrint">ต้นทุนกระดาษ+หมึก ต่อใบ</label><input id="s-costPerPrint" class="inp" type="number" min="0" max="5000" /></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>5. จับคู่หลายตู้ (Multi-Booth Ready)</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="s-boothName">ชื่อเรียกตู้นี้</label><input id="s-boothName" class="inp" type="text" maxlength="60" /></div>
+            <div><label class="lbl">รหัสจับคู่ตู้นี้ (Pairing Code)</label><div class="row-gap"><span id="self-booth-meta" class="pill">-</span><button type="button" id="regen-pair-btn" class="btn btn-sm">สุ่มรหัสใหม่</button></div></div>
+          </div>
+          <div class="grid-2 mt-sm">
+            <div><label class="lbl" for="peer-url">URL ตู้อื่น (เช่น http://192.168.1.51:3000)</label><input id="peer-url" class="inp" type="url" placeholder="http://192.168.1.x:3000" /></div>
+            <div><label class="lbl" for="peer-code">รหัสจับคู่ของตู้นั้น</label><div class="row-gap"><input id="peer-code" class="inp" type="text" placeholder="เช่น A1B2C3" maxlength="12" /><button type="button" id="add-peer-btn" class="btn btn-primary" style="white-space:nowrap;flex-shrink:0">จับคู่</button></div></div>
+          </div>
+          <div id="peers-combined" class="muted sm mt-sm"></div>
+          <div id="peers-list" class="stack-sm mt-sm"></div>
+        </div>
+
+        <div class="panel">
+          <h2>6. เครือข่าย &amp; QR ต่อ Wi-Fi ร้าน</h2>
           <div class="grid-2">
             <div><label class="lbl" for="s-wifiSsid">ชื่อ Wi-Fi ร้าน (สร้าง QR ต่อ Wi-Fi อัตโนมัติ)</label><input id="s-wifiSsid" class="inp" type="text" placeholder="เช่น BaanKrob_5G (เว้นว่าง=ไม่แสดง)" maxlength="64" /></div>
             <div><label class="lbl" for="s-wifiPassword">รหัสผ่าน Wi-Fi ร้าน</label><input id="s-wifiPassword" class="inp" type="text" placeholder="เว้นว่างถ้า Wi-Fi ไม่ใส่รหัส" maxlength="64" /></div>

@@ -4,6 +4,8 @@ const crypto = require('crypto');
 
 const DEFAULT_CONFIG = {
   port: 3000, hostIp: '', adminPin: '1234',
+  boothId: '', boothName: 'ตู้ที่ 1 (หน้าร้าน)', pairingCode: '',
+  price1Copy: 100, price2Copies: 150, priceDigital: 60, costPerPrint: 15,
   shopName: 'บ้านกรอบ อาร์ต แอนด์ เฟรม', eventName: 'February Street Art Event', standbyHeadline: '',
   theme: 'darkroom', defaultLang: 'th', animationsEnabled: true,
   captureMode: '6-pick-4', countdownSeconds: 3, shotDelayMs: 750,
@@ -23,8 +25,11 @@ const ENUM_RULES = {
 const RANGE_RULES = {
   port: [1024, 65535, 'int'], countdownSeconds: [2, 5, 'int'], shotDelayMs: [300, 2500, 'int'],
   gifDelayMs: [200, 1500, 'int'], autoLockSeconds: [5, 600, 'int'], idleTimeoutSeconds: [30, 1800, 'int'],
+  price1Copy: [0, 10000, 'int'], price2Copies: [0, 10000, 'int'], priceDigital: [0, 10000, 'int'], costPerPrint: [0, 5000, 'int'],
   filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float']
 };
+const genBoothId = () => `booth-${crypto.randomBytes(2).toString('hex')}`;
+const genPairCode = () => crypto.randomBytes(3).toString('hex').toUpperCase();
 const BOOL_KEYS = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 const ENV_MAP = {
   PORT: ['port', 'num'], HOST_IP: ['hostIp', 'trim'], ADMIN_PIN: ['adminPin', 'str'],
@@ -55,6 +60,7 @@ function toAdminSettings(cfg) {
 function toPublicConfig(cfg) {
   const out = toAdminSettings(cfg);
   delete out.wifiPassword;
+  delete out.pairingCode;
   return out;
 }
 
@@ -84,6 +90,8 @@ function loadConfig(options = {}) {
   }
   for (const [k, allowed] of Object.entries(ENUM_RULES)) if (!allowed.includes(merged[k])) merged[k] = DEFAULT_CONFIG[k];
   for (const k of KEYS) if (options[k] !== undefined) merged[k] = options[k];
+  if (!merged.boothId || !/^[a-zA-Z0-9_-]{2,32}$/.test(merged.boothId)) merged.boothId = genBoothId();
+  if (!merged.pairingCode) merged.pairingCode = genPairCode();
 
   const rawData = options.dataDir || process.env.DATA_DIR || path.join(projectRoot, 'data');
   return { ...merged, projectRoot, configPath, dataDir: path.isAbsolute(rawData) ? rawData : path.resolve(projectRoot, rawData) };
@@ -115,10 +123,16 @@ function createConfigManager(options = {}) {
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
       for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
-      for (const k of ['shopName', 'eventName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
+      for (const k of ['shopName', 'eventName', 'boothName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
+      if (patch.boothId !== undefined && /^[a-zA-Z0-9_-]{2,32}$/.test(String(patch.boothId).trim())) next.boothId = String(patch.boothId).trim();
       saveConfig(current.configPath, next);
       current = next;
       return current;
+    },
+    regeneratePairingCode() {
+      current = { ...current, pairingCode: genPairCode() };
+      saveConfig(current.configPath, current);
+      return current.pairingCode;
     },
     setPin(newPin) {
       const pin = String(newPin ?? '').trim();
@@ -128,7 +142,7 @@ function createConfigManager(options = {}) {
       return current;
     },
     resetDefaults() {
-      current = { ...current, ...DEFAULT_CONFIG, adminPin: current.adminPin };
+      current = { ...current, ...DEFAULT_CONFIG, adminPin: current.adminPin, boothId: current.boothId || genBoothId(), pairingCode: current.pairingCode || genPairCode() };
       saveConfig(current.configPath, current);
       return current;
     }

@@ -11,7 +11,7 @@ body { background: radial-gradient(circle at 1px 1px, var(--border) 1px, transpa
 .dl-taped { position: relative; margin-top: 6px; padding-top: 18px; }
 .dl-taped::before {
   content: ''; position: absolute; top: -9px; left: 50%; width: 60px; height: 16px;
-  background: var(--tape); border-radius: 3px; transform: translateX(-50%) rotate(-3deg); pointer-events: none;
+  background: var(--tape); border-radius: 1px; transform: translateX(-50%) rotate(-3deg); pointer-events: none;
 }
 .dl-head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .dl-brand-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -36,9 +36,9 @@ body { background: radial-gradient(circle at 1px 1px, var(--border) 1px, transpa
 .dl-raw-item {
   display: flex; flex-direction: column; gap: 6px;
   background: #fffdf8; color: #2c211b; padding: 6px 6px 8px;
-  border-radius: 14px; border: var(--border-w) solid var(--border);
+  border-radius: var(--radius); border: var(--border-w) solid var(--border);
 }
-.dl-raw-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.dl-raw-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); }
 .dl-raw-item .btn { min-height: 44px; font-size: 0.88rem; background: var(--surface-2); color: var(--ink); }
 .dl-overlay {
   position: fixed; inset: 0; z-index: 50; background: rgba(15, 12, 11, 0.88);

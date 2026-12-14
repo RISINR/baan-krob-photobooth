@@ -8,8 +8,22 @@ const STARTER_FRAME_SPECS = [
   { id: 'starter-baan-krob-dual-strip', filename: 'baan-krob-dual-strip.png', name: 'บ้านกรอบ สตริปคู่ 2x6', layout: 'dual-strip', isStarter: true }
 ];
 
-const emptyDb = () => ({ frames: [], sessions: [], printJobs: [], daily: {}, totals: { sessionsCount: 0, printsCount: 0 } });
+const emptyTotals = () => ({ sessionsCount: 0, printsCount: 0, revenue: 0, cost: 0, profit: 0 });
+const emptyDb = () => ({ frames: [], sessions: [], ledger: [], peers: [], printJobs: [], daily: {}, totals: emptyTotals() });
 const getLocalDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function toLedgerEntry(s) {
+  const dt = new Date(s.completedAt || s.createdAt || Date.now());
+  const date = getLocalDateString(Number.isNaN(dt.getTime()) ? new Date() : dt);
+  const hour = Number.isNaN(dt.getTime()) ? 0 : dt.getHours();
+  const revenue = Number(s.revenue) || 0, cost = Number(s.cost) || 0;
+  return {
+    id: s.id, boothId: s.boothId || 'booth-1', createdAt: s.createdAt || dt.toISOString(), date, hour,
+    copiesRequested: Number(s.copiesRequested ?? s.printCount) || 0, printCount: Number(s.printCount) || 0,
+    revenue, cost, profit: s.profit !== undefined ? Number(s.profit) : revenue - cost,
+    frameName: s.frameName || '', filter: s.filter || 'natural', layout: s.layout || '4-grid'
+  };
+}
 
 function writeJsonAtomic(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -23,16 +37,13 @@ function dirSizeBytes(dir) {
   let total = 0;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, ent.name);
-    if (ent.isDirectory()) total += dirSizeBytes(p);
-    else try { total += fs.statSync(p).size; } catch (_) {}
+    total += ent.isDirectory() ? dirSizeBytes(p) : (fs.statSync(p)?.size || 0);
   }
   return total;
 }
 
 function createStorage({ dataDir, starterFramesDir }) {
-  const framesDir = path.join(dataDir, 'frames');
-  const sessionsDir = path.join(dataDir, 'sessions');
-  const dbPath = path.join(dataDir, 'db.json');
+  const framesDir = path.join(dataDir, 'frames'), sessionsDir = path.join(dataDir, 'sessions'), dbPath = path.join(dataDir, 'db.json');
   fs.mkdirSync(framesDir, { recursive: true });
   fs.mkdirSync(sessionsDir, { recursive: true });
 
@@ -41,12 +52,14 @@ function createStorage({ dataDir, starterFramesDir }) {
     try {
       const p = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
       if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('db root must be an object');
+      const sessions = Array.isArray(p.sessions) ? p.sessions : [];
+      const ledger = Array.isArray(p.ledger) ? p.ledger : sessions.map(toLedgerEntry);
       return {
-        frames: Array.isArray(p.frames) ? p.frames : [],
-        sessions: Array.isArray(p.sessions) ? p.sessions : [],
+        frames: Array.isArray(p.frames) ? p.frames : [], sessions, ledger: ledger.slice(0, 10000),
+        peers: Array.isArray(p.peers) ? p.peers : [],
         printJobs: Array.isArray(p.printJobs) ? p.printJobs.slice(0, 100) : [],
         daily: p.daily && typeof p.daily === 'object' ? p.daily : {},
-        totals: { sessionsCount: Number(p.totals?.sessionsCount) || 0, printsCount: Number(p.totals?.printsCount) || 0 }
+        totals: { ...emptyTotals(), ...(p.totals || {}), sessionsCount: Number(p.totals?.sessionsCount) || 0, printsCount: Number(p.totals?.printsCount) || 0, revenue: Number(p.totals?.revenue) || 0, cost: Number(p.totals?.cost) || 0, profit: Number(p.totals?.profit) || 0 }
       };
     } catch (err) {
       const backup = path.join(dataDir, `db.corrupt.${Date.now()}.json`);
@@ -58,13 +71,12 @@ function createStorage({ dataDir, starterFramesDir }) {
 
   const db = loadDb();
   const save = () => writeJsonAtomic(dbPath, db);
-  const bumpCounters = (sessDelta, printDelta) => {
-    const today = getLocalDateString();
-    db.daily[today] = db.daily[today] || { sessionsCount: 0, printsCount: 0 };
-    db.daily[today].sessionsCount += sessDelta;
-    db.daily[today].printsCount += printDelta;
-    db.totals.sessionsCount += sessDelta;
-    db.totals.printsCount += printDelta;
+  const bumpCounters = (sessD, printD, revD = 0, costD = 0) => {
+    const today = getLocalDateString(), profD = revD - costD;
+    const d = db.daily[today] = { ...emptyTotals(), ...(db.daily[today] || {}) };
+    d.sessionsCount += sessD; d.printsCount += printD; d.revenue += revD; d.cost += costD; d.profit += profD;
+    db.totals.sessionsCount += sessD; db.totals.printsCount += printD;
+    db.totals.revenue += revD; db.totals.cost += costD; db.totals.profit += profD;
   };
 
   function seedStarterFrames() {
@@ -91,54 +103,86 @@ function createStorage({ dataDir, starterFramesDir }) {
     updateFrame(id, patch) {
       const i = db.frames.findIndex((f) => f.id === id);
       if (i === -1) return null;
-      db.frames[i] = {
-        ...db.frames[i],
-        ...(patch.name !== undefined ? { name: String(patch.name).trim() } : {}),
-        ...(patch.layout !== undefined ? { layout: patch.layout } : {}),
-        ...(patch.active !== undefined ? { active: Boolean(patch.active) } : {})
-      };
-      save();
-      return db.frames[i];
+      db.frames[i] = { ...db.frames[i], ...(patch.name !== undefined ? { name: String(patch.name).trim() } : {}), ...(patch.layout !== undefined ? { layout: patch.layout } : {}), ...(patch.active !== undefined ? { active: Boolean(patch.active) } : {}) };
+      save(); return db.frames[i];
     },
     deleteFrame(id) {
       const i = db.frames.findIndex((f) => f.id === id);
       if (i === -1) return null;
-      const [removed] = db.frames.splice(i, 1);
-      save();
+      const [removed] = db.frames.splice(i, 1); save();
       const fp = path.join(framesDir, removed.filename);
       if (fs.existsSync(fp)) try { fs.unlinkSync(fp); } catch (_) {}
       return removed;
     },
-    addSession(session) { db.sessions.unshift(session); bumpCounters(1, Number(session.printCount) || 0); save(); return session; },
+    addSession(session) {
+      const rev = Number(session.revenue) || 0, cost = Number(session.cost) || 0;
+      const rec = { ...session, revenue: rev, cost, profit: rev - cost };
+      db.sessions.unshift(rec);
+      db.ledger.unshift(toLedgerEntry(rec));
+      if (db.ledger.length > 10000) db.ledger.length = 10000;
+      bumpCounters(1, Number(rec.printCount) || 0, rev, cost);
+      save(); return rec;
+    },
     getSessions: () => [...db.sessions],
     getSessionById: (id) => db.sessions.find((s) => s.id === id) || null,
     getLatestSession: () => db.sessions[0] || null,
-    incrementPrints(sessionId, count = 1) {
+    incrementPrints(sessionId, count = 1, costPerPrint = 0) {
       const delta = Number(count) || 0;
-      const s = delta > 0 ? db.sessions.find((x) => x.id === sessionId) : null;
-      if (!s) return null;
-      s.printCount = (Number(s.printCount) || 0) + delta;
-      bumpCounters(0, delta);
-      save();
-      return s;
+      if (delta <= 0) return null;
+      const s = db.sessions.find((x) => x.id === sessionId);
+      const l = db.ledger.find((x) => x.id === sessionId);
+      if (!s && !l) return null;
+      const costDelta = delta * (Number(costPerPrint) || 0);
+      if (s) { s.printCount = (Number(s.printCount) || 0) + delta; s.cost = (Number(s.cost) || 0) + costDelta; s.profit = (Number(s.revenue) || 0) - s.cost; }
+      if (l) { l.printCount = (Number(l.printCount) || 0) + delta; l.cost = (Number(l.cost) || 0) + costDelta; l.profit = (Number(l.revenue) || 0) - l.cost; }
+      bumpCounters(0, delta, 0, costDelta); save();
+      return s || l;
     },
     getStats() {
-      const date = getLocalDateString();
-      const t = db.daily[date] || { sessionsCount: 0, printsCount: 0 };
+      const date = getLocalDateString(), t = db.daily[date] || {};
       return {
-        today: { date, sessionsCount: Number(t.sessionsCount) || 0, printsCount: Number(t.printsCount) || 0 },
-        totals: { sessionsCount: Number(db.totals.sessionsCount) || 0, printsCount: Number(db.totals.printsCount) || 0 }
+        today: { date, sessionsCount: Number(t.sessionsCount) || 0, printsCount: Number(t.printsCount) || 0, revenue: Number(t.revenue) || 0, cost: Number(t.cost) || 0, profit: Number(t.profit) || 0 },
+        totals: { sessionsCount: Number(db.totals.sessionsCount) || 0, printsCount: Number(db.totals.printsCount) || 0, revenue: Number(db.totals.revenue) || 0, cost: Number(db.totals.cost) || 0, profit: Number(db.totals.profit) || 0 }
       };
+    },
+    getAnalytics(range = '7d') {
+      const now = new Date(), todayStr = getLocalDateString(now), monthStr = todayStr.slice(0, 7);
+      const daysBack = range === 'today' ? 0 : range === '30d' ? 29 : 6;
+      const cutoffStr = getLocalDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack));
+      const rows = db.ledger.filter((r) => {
+        if (range === 'all') return true;
+        if (range === 'today') return r.date === todayStr;
+        if (range === 'month') return (r.date || '').startsWith(monthStr);
+        return (r.date || '') >= cutoffStr;
+      });
+      const summary = emptyTotals();
+      const seriesMap = new Map(), frameMap = new Map(), filterMap = new Map(), hourCounts = Array(24).fill(0);
+      for (const r of rows) {
+        summary.sessionsCount += 1; summary.printsCount += r.printCount;
+        summary.revenue += r.revenue; summary.cost += r.cost; summary.profit += r.profit;
+        const h = Math.max(0, Math.min(23, Number(r.hour) || 0));
+        hourCounts[h] += 1;
+        const sKey = range === 'today' ? `${String(h).padStart(2, '0')}:00` : range === 'all' ? (r.date || '').slice(0, 7) : r.date;
+        const b = seriesMap.get(sKey) || { key: sKey, label: range === 'today' ? sKey : sKey.slice(5), ...emptyTotals() };
+        b.sessionsCount += 1; b.printsCount += r.printCount; b.revenue += r.revenue; b.cost += r.cost; b.profit += r.profit;
+        seriesMap.set(sKey, b);
+        if (r.frameName) frameMap.set(r.frameName, (frameMap.get(r.frameName) || 0) + 1);
+        if (r.filter) filterMap.set(r.filter, (filterMap.get(r.filter) || 0) + 1);
+      }
+      summary.avgRevenue = summary.sessionsCount ? Math.round(summary.revenue / summary.sessionsCount) : 0;
+      const series = [...seriesMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+      const topFrames = [...frameMap.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 5);
+      const topFilters = [...filterMap.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count);
+      const byHour = hourCounts.map((count, hour) => ({ hour, count })).filter((x) => x.count > 0);
+      return { summary, series, byHour, topFrames, topFilters, rows: rows.slice(0, 50), allRows: rows };
     },
     getDiskUsage() {
       const totalBytes = dirSizeBytes(sessionsDir);
       return { sessionsCount: db.sessions.length, totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)) };
     },
     cleanupSessions(olderThanDays = 0) {
-      const days = Math.max(0, Number(olderThanDays) || 0);
-      const cutoff = days > 0 ? Date.now() - days * 86400000 : Infinity;
-      const kept = [];
-      let removedCount = 0, freedBytes = 0;
+      const days = Math.max(0, Number(olderThanDays) || 0), cutoff = days > 0 ? Date.now() - days * 86400000 : Infinity;
+      const kept = []; let removedCount = 0, freedBytes = 0;
       for (const s of db.sessions) {
         const ts = Date.parse(s.completedAt || s.createdAt || '') || 0;
         if (days === 0 || ts < cutoff) {
@@ -146,32 +190,34 @@ function createStorage({ dataDir, starterFramesDir }) {
           freedBytes += dirSizeBytes(dir);
           if (fs.existsSync(dir)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
           removedCount += 1;
-        } else {
-          kept.push(s);
-        }
+        } else kept.push(s);
       }
       if (days === 0 && fs.existsSync(sessionsDir)) {
         for (const ent of fs.readdirSync(sessionsDir)) {
-          const p = path.join(sessionsDir, ent);
-          freedBytes += dirSizeBytes(p);
+          const p = path.join(sessionsDir, ent); freedBytes += dirSizeBytes(p);
           try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {}
         }
       }
-      db.sessions = kept;
-      save();
+      db.sessions = kept; save();
       return { removedCount, freedBytes, remainingSessions: db.sessions.length };
     },
+    getPeers: () => [...db.peers],
+    addPeer({ url, boothId, boothName, pairingCode }) {
+      const cleanUrl = String(url).replace(/\/+$/, '');
+      const idx = db.peers.findIndex((p) => p.url === cleanUrl || (boothId && p.boothId === boothId));
+      const item = { id: idx >= 0 ? db.peers[idx].id : (boothId || `peer-${crypto.randomBytes(2).toString('hex')}`), url: cleanUrl, boothId, boothName, pairingCode, addedAt: new Date().toISOString() };
+      if (idx >= 0) db.peers[idx] = item; else db.peers.push(item);
+      save(); return item;
+    },
+    removePeer(id) {
+      const idx = db.peers.findIndex((p) => p.id === id);
+      if (idx === -1) return null;
+      const [removed] = db.peers.splice(idx, 1); save(); return removed;
+    },
     addPrintJob(job) {
-      const entry = {
-        id: job.id || `pj-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-        sessionId: job.sessionId || null, type: job.type || 'session', filePath: job.filePath || '',
-        copies: Number(job.copies) || 1, mode: job.mode || 'mock', printerName: job.printerName || '',
-        status: job.status || 'mock', error: job.error || null, createdAt: job.createdAt || new Date().toISOString()
-      };
-      db.printJobs.unshift(entry);
-      if (db.printJobs.length > 100) db.printJobs.length = 100;
-      save();
-      return entry;
+      const entry = { id: job.id || `pj-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`, sessionId: job.sessionId || null, type: job.type || 'session', filePath: job.filePath || '', copies: Number(job.copies) || 1, mode: job.mode || 'mock', printerName: job.printerName || '', status: job.status || 'mock', error: job.error || null, createdAt: job.createdAt || new Date().toISOString() };
+      db.printJobs.unshift(entry); if (db.printJobs.length > 100) db.printJobs.length = 100;
+      save(); return entry;
     },
     getPrintJobs: (limit = 50) => db.printJobs.slice(0, Math.max(1, Number(limit) || 50)),
     getPrintJobById: (id) => db.printJobs.find((j) => j.id === id) || null

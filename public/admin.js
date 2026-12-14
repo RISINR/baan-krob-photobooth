@@ -10,28 +10,24 @@
   const JOB_STATUS = { sent: ['สำเร็จ', 'p-ok'], mock: ['ทดสอบ', 'p-warn'], failed: ['ล้มเหลว', 'p-err'] };
   const LAYOUTS = { '4-grid': '4 ช่อง A6', 'dual-strip': 'สตริปคู่ 2x6' };
   const FILTERS = { natural: 'ธรรมชาติ', 'soft-glow': 'เกาหลีละมุน', 'zine-bw': 'ขาวดำ Zine', vintage: 'ฟิล์มวินเทจ' };
-  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'defaultFilter'];
-  const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'filterBrightness', 'filterContrast', 'filterSaturation'];
+  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'defaultFilter'];
+  const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation'];
   const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
-    kioskCount: 0, copies: 1, cfg: {}, lanUrl: '', sessions: [], frames: [], jobs: [], printers: [],
+    kioskCount: 0, copies: 1, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], frames: [], jobs: [], printers: [], peers: [], selfPeer: null,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmtTime = (iso) => {
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
-  };
+  const fmtTime = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '-' : d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.'; };
+  const defaultPrice = (c) => Number(c === 2 ? (S.cfg.price2Copies ?? 150) : c === 1 ? (S.cfg.price1Copy ?? 100) : (S.cfg.priceDigital ?? 60));
 
   function toast(msg, kind = '') {
-    const el = document.createElement('div');
-    el.className = `toast ${kind}`; el.textContent = msg;
-    $('toast-box').appendChild(el);
-    setTimeout(() => el.remove(), 3200);
+    const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = msg;
+    $('toast-box').appendChild(el); setTimeout(() => el.remove(), 3200);
   }
 
   async function api(url, opts = {}) {
@@ -55,7 +51,7 @@
     if (typeof p.remainingSeconds === 'number') S.remaining = p.remainingSeconds;
     if (typeof p.kioskCount === 'number') S.kioskCount = p.kioskCount;
     if (p.lanUrl) S.lanUrl = `${p.lanUrl.replace(/\/$/, '')}/admin`;
-    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
+    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'boothId', 'pairingCode'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
     if (['darkroom', 'gallery', 'zine'].includes(S.cfg.theme)) document.documentElement.dataset.theme = S.cfg.theme;
     document.documentElement.dataset.anim = S.cfg.animationsEnabled === false ? 'off' : 'on';
     if (S.cfg.shopName) $('shop-title').textContent = S.cfg.shopName;
@@ -73,11 +69,14 @@
     $('kiosk-pill').className = `pill ${online ? 'p-ok' : 'p-err'}`;
     $('kiosk-text').textContent = online ? `เชื่อมต่อตู้แล้ว (${S.kioskCount})` : 'ยังไม่พบหน้าจอตู้';
     $('lan-text').textContent = S.lanUrl ? S.lanUrl.replace(/^https?:\/\//, '') : 'LAN';
+    $('copy-btn-1').textContent = `1 ใบ (${defaultPrice(1)}฿)`;
+    $('copy-btn-2').textContent = `2 ใบ (${defaultPrice(2)}฿)`;
+    $('copy-btn-0').textContent = `ดิจิทัล (${defaultPrice(0)}฿)`;
     const standby = S.state === 'STANDBY';
     $('unlock-btn').disabled = !standby;
     if (standby) {
       $('active-badge').classList.add('hidden');
-      $('unlock-hint').textContent = `พร้อมปลดล็อก (${S.copies === 0 ? 'ไฟล์ดิจิทัล' : `พิมพ์ ${S.copies} ใบ`})`;
+      $('unlock-hint').textContent = `พร้อมปลดล็อก (${S.copies === 0 ? 'ไฟล์ดิจิทัล' : `พิมพ์ ${S.copies} ใบ`} • ${$('unlock-price').value || defaultPrice(S.copies)}฿)`;
     } else {
       const c = S.activeSession?.copies;
       $('active-badge').textContent = typeof c === 'number' ? (c === 0 ? 'ดิจิทัล' : `พิมพ์ ${c} ใบ`) : label;
@@ -90,9 +89,8 @@
     CFG_TEXT.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = S.cfg[k]; });
     CFG_NUM.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = String(S.cfg[k]); });
     CFG_BOOL.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.checked = Boolean(S.cfg[k]); });
-    ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => {
-      const v = $(`v-${k}`); if (v && S.cfg[k] !== undefined) v.textContent = Number(S.cfg[k]).toFixed(2);
-    });
+    ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => { const v = $(`v-${k}`); if (v && S.cfg[k] !== undefined) v.textContent = Number(S.cfg[k]).toFixed(2); });
+    if (S.cfg.boothId || S.cfg.pairingCode) $('self-booth-meta').textContent = `${S.cfg.boothId || '-'} • รหัส: ${S.cfg.pairingCode || '-'}`;
     $('mode-mock').classList.toggle('active', S.cfg.printMode !== 'live');
     $('mode-live').classList.toggle('active', S.cfg.printMode === 'live');
     if ($('printer-select').options.length) $('printer-select').value = S.cfg.printerName || '';
@@ -120,10 +118,52 @@
     renderStatus();
   }
 
+  function renderAnalytics(d) {
+    if (!d) return;
+    const sum = d.summary || {};
+    $('an-profit').textContent = `${sum.profit || 0}฿`;
+    $('an-rev').textContent = `${sum.revenue || 0}฿`;
+    $('an-cost').textContent = `${sum.cost || 0}฿`;
+    $('an-sess').textContent = `${sum.sessionsCount || 0}`;
+    $('an-prints').textContent = `พิมพ์ ${sum.printsCount || 0} ใบ • เฉลี่ย ${sum.avgRevenue || 0}฿`;
+    const series = d.series || [], maxRev = Math.max(1, ...series.map((x) => x.revenue || 0));
+    $('an-chart').innerHTML = series.length ? series.map((b) => `
+      <div class="bar-col" title="${esc(b.key)}: ${b.revenue}฿ (กำไร ${b.profit}฿)">
+        <span class="bar-val">${b.revenue}฿</span>
+        <div class="bar-track"><div class="bar-fill" style="height:${Math.max(4, Math.round((b.revenue / maxRev) * 100))}%"></div></div>
+        <span class="bar-lbl">${esc(b.label)}</span>
+      </div>`).join('') : '<p class="muted center" style="width:100%">ยังไม่มีข้อมูลในช่วงเวลานี้</p>';
+    const renderBars = (el, items, labelFn) => {
+      const top = Math.max(1, ...(items || []).map((x) => x.count));
+      el.innerHTML = items?.length ? items.map((x) => `<div class="hbar-row"><div class="hbar-head"><span>${esc(labelFn(x))}</span><span>${x.count} รอบ</span></div><div class="hbar-track"><div class="hbar-fill" style="width:${Math.round((x.count / top) * 100)}%"></div></div></div>`).join('') : '<p class="muted sm">ยังไม่มีข้อมูล</p>';
+    };
+    renderBars($('an-frames'), d.topFrames, (x) => x.name);
+    renderBars($('an-filters'), d.topFilters, (x) => FILTERS[x.id] || x.id);
+    const rows = d.rows || [];
+    $('an-table').innerHTML = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)} ${esc(fmtTime(r.createdAt))}</td><td>${esc(r.frameName || r.layout)}</td><td>${r.printCount}</td><td>${r.revenue}฿</td><td>${r.cost}฿</td><td><strong>${r.profit}฿</strong></td></tr>`).join('') : '<tr><td colspan="6" class="center muted">ยังไม่มีรายการ</td></tr>';
+  }
+
+  function renderPeers(d) {
+    if (!d) return;
+    S.peers = d.peers || []; S.selfPeer = d.self || null;
+    if (S.selfPeer) $('self-booth-meta').textContent = `${S.selfPeer.boothId} • รหัส: ${S.selfPeer.pairingCode}`;
+    const c = d.combinedToday || {};
+    $('peers-combined').textContent = `รวมทุกตู้วันนี้ (${1 + S.peers.length} ตู้): ${c.sessionsCount || 0} รอบ • รายรับ ${c.revenue || 0}฿ • กำไร ${c.profit || 0}฿`;
+    $('peers-control-card').classList.toggle('hidden', S.peers.length === 0);
+    $('peers-control-list').innerHTML = S.peers.map((p) => `<div class="list-card">
+      <div class="list-info"><div class="list-title">${esc(p.boothName || p.url)} <span class="pill ${p.online ? 'p-ok' : 'p-err'}">${p.online ? esc(p.state || 'ออนไลน์') : 'ออฟไลน์'}</span></div>
+      <div class="muted sm">${p.online ? `วันนี้ ${p.today?.sessionsCount || 0} รอบ • ${p.today?.revenue || 0}฿` : esc(p.error || 'เชื่อมต่อไม่ได้')}</div></div>
+      <div class="row-gap"><button type="button" class="btn btn-sm btn-primary" data-act="peer-unlock" data-id="${esc(p.id)}" ${!p.online || p.state !== 'STANDBY' ? 'disabled' : ''}>ปลดล็อก</button><button type="button" class="btn btn-sm btn-danger" data-act="peer-reset" data-id="${esc(p.id)}" ${!p.online ? 'disabled' : ''}>รีเซ็ต</button></div>
+    </div>`).join('');
+    $('peers-list').innerHTML = S.peers.length ? S.peers.map((p) => `<div class="list-card">
+      <div class="list-info"><div class="list-title">${esc(p.boothName)} <span class="pill ${p.online ? 'p-ok' : 'p-err'}">${p.online ? 'ออนไลน์' : 'ออฟไลน์'}</span></div><div class="muted sm">${esc(p.url)} • ${esc(p.boothId || '-')}</div></div>
+      <button type="button" class="btn btn-sm btn-danger" data-act="del-peer" data-id="${esc(p.id)}" data-name="${esc(p.boothName)}">ยกเลิก</button>
+    </div>`).join('') : '<p class="muted sm">ยังไม่มีตู้ที่จับคู่ (พร้อมต่อเพิ่มเมื่อมีเครื่องที่ 2)</p>';
+  }
+
   function renderPrinters() {
     const sel = $('printer-select');
-    const opts = ['<option value="">เครื่องพิมพ์หลักของระบบ (Default)</option>']
-      .concat(S.printers.map((p) => `<option value="${esc(p.name)}">${esc(p.name + (p.isDefault ? ' (ค่าเริ่มต้น)' : ''))}</option>`));
+    const opts = ['<option value="">เครื่องพิมพ์หลักของระบบ (Default)</option>'].concat(S.printers.map((p) => `<option value="${esc(p.name)}">${esc(p.name + (p.isDefault ? ' (ค่าเริ่มต้น)' : ''))}</option>`));
     if (S.cfg.printerName && !S.printers.some((p) => p.name === S.cfg.printerName)) opts.push(`<option value="${esc(S.cfg.printerName)}">${esc(S.cfg.printerName)} (ที่ตั้งค่าไว้)</option>`);
     sel.innerHTML = opts.join(''); sel.value = S.cfg.printerName || '';
   }
@@ -158,30 +198,30 @@
   const refreshJobs = () => api('/api/admin/print-jobs').then((r) => { S.jobs = r.jobs || []; renderJobs(); });
   const refreshFrames = () => api('/api/admin/frames').then((r) => { S.frames = r.frames || []; renderFrames(); });
   const refreshStorage = () => api('/api/admin/storage').then((r) => { $('storage-pill').textContent = `${r.sessionsCount} รอบ • ${r.totalMB} MB`; });
+  const refreshAnalytics = () => api(`/api/admin/analytics?range=${encodeURIComponent(S.anRange)}`).then(renderAnalytics);
+  const refreshPeers = () => api('/api/admin/peers').then(renderPeers);
 
   async function loadAll() {
     try {
-      const [st, dash, fr, pr, jb, disk] = await Promise.all([
-        api('/api/state'), api('/api/admin/dashboard'), api('/api/admin/frames'), api('/api/admin/printers'), api('/api/admin/print-jobs'), api('/api/admin/storage'),
+      const [st, dash, fr, pr, jb, disk, an, peers] = await Promise.all([
+        api('/api/state'), api('/api/admin/dashboard'), api('/api/admin/frames'), api('/api/admin/printers'),
+        api('/api/admin/print-jobs'), api('/api/admin/storage'), api(`/api/admin/analytics?range=${S.anRange}`), api('/api/admin/peers')
       ]);
       applyState(st); renderDashboard(dash);
       if (typeof st.defaultCopies === 'number') {
         S.copies = st.defaultCopies;
         document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', Number(x.dataset.copies) === S.copies));
-        renderStatus();
       }
+      $('unlock-price').value = String(defaultPrice(S.copies));
       S.frames = fr.frames || []; renderFrames();
       S.printers = pr.printers || []; if (pr.selectedPrinter !== undefined) S.cfg.printerName = pr.selectedPrinter || ''; renderPrinters();
       S.jobs = jb.jobs || []; renderJobs();
       $('storage-pill').textContent = `${disk.sessionsCount} รอบ • ${disk.totalMB} MB`;
+      renderAnalytics(an); renderPeers(peers); renderStatus();
     } catch (err) { if (S.token) toast(err.message, 'err'); }
   }
 
-  function disconnectWs() {
-    clearTimeout(S.wsTimer); clearInterval(S.pingTimer);
-    if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch {} S.ws = null; }
-  }
-
+  function disconnectWs() { clearTimeout(S.wsTimer); clearInterval(S.pingTimer); if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch {} S.ws = null; } }
   function connectWs() {
     if (!S.token) return;
     disconnectWs();
@@ -195,11 +235,9 @@
       if (msg.type === 'KIOSK_STATUS' && typeof p.kioskCount === 'number') { S.kioskCount = p.kioskCount; renderStatus(); }
       if (msg.type === 'DASHBOARD_UPDATED') {
         if (p.today) renderDashboard(p); else api('/api/admin/dashboard').then(renderDashboard).catch(() => {});
-        refreshJobs().catch(() => {}); refreshStorage().catch(() => {});
+        refreshJobs().catch(() => {}); refreshStorage().catch(() => {}); refreshAnalytics().catch(() => {});
       }
-      if (msg.type === 'FRAMES_UPDATED') {
-        if (Array.isArray(p.frames)) { S.frames = p.frames; renderFrames(); } else refreshFrames().catch(() => {});
-      }
+      if (msg.type === 'FRAMES_UPDATED') { if (Array.isArray(p.frames)) { S.frames = p.frames; renderFrames(); } else refreshFrames().catch(() => {}); }
     };
     ws.onclose = () => {
       clearInterval(S.pingTimer); if (!S.token) return;
@@ -215,9 +253,8 @@
   }
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
   function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
-
   async function saveSettings(patch, okMsg) {
-    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
+    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); $('unlock-price').value = String(defaultPrice(S.copies)); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
     catch (e) { toast(e.message, 'err'); }
   }
   async function doReprint(sessionId) {
@@ -234,20 +271,24 @@
       finally { $('login-btn').disabled = false; }
     });
     document.querySelectorAll('.key-btn').forEach((b) => b.addEventListener('click', () => {
-      const k = b.dataset.key;
-      if (k === 'clear') $('pin-input').value = ''; else if (k === 'back') $('pin-input').value = $('pin-input').value.slice(0, -1); else if ($('pin-input').value.length < 12) $('pin-input').value += k;
+      const k = b.dataset.key; if (k === 'clear') $('pin-input').value = ''; else if (k === 'back') $('pin-input').value = $('pin-input').value.slice(0, -1); else if ($('pin-input').value.length < 12) $('pin-input').value += k;
     }));
     document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('.tab-btn').forEach((x) => x.classList.toggle('active', x === b));
       document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${b.dataset.tab}`));
+      if (b.dataset.tab === 'analytics') refreshAnalytics().catch(() => {});
     }));
     $('logout-btn').addEventListener('click', () => logout(''));
     $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
-    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', x === b)); S.copies = Number(b.dataset.copies); renderStatus(); }));
+    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', x === b));
+      S.copies = Number(b.dataset.copies); $('unlock-price').value = String(defaultPrice(S.copies)); renderStatus();
+    }));
+    $('unlock-price').addEventListener('input', renderStatus);
 
     $('unlock-btn').addEventListener('click', async () => {
       $('unlock-btn').disabled = true;
-      try { const d = await api('/api/admin/unlock', { method: 'POST', body: JSON.stringify({ copies: S.copies }) }); S.state = d.state || 'UNLOCKED'; if (d.session) S.activeSession = d.session; renderStatus(); toast('ปลดล็อกตู้แล้ว', 'ok'); }
+      try { const d = await api('/api/admin/unlock', { method: 'POST', body: JSON.stringify({ copies: S.copies, priceOverride: $('unlock-price').value }) }); S.state = d.state || 'UNLOCKED'; if (d.session) S.activeSession = d.session; renderStatus(); toast('ปลดล็อกตู้แล้ว', 'ok'); }
       catch (e) { toast(e.message, 'err'); api('/api/state').then(applyState).catch(() => {}); }
     });
     $('reprint-latest-btn').addEventListener('click', () => doReprint(null));
@@ -256,19 +297,46 @@
       try { await api('/api/admin/reset', { method: 'POST' }); toast('รีเซ็ตหน้าจอตู้แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
     }));
 
+    document.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-range]').forEach((x) => x.classList.toggle('active', x === b));
+      S.anRange = b.dataset.range; refreshAnalytics().catch((e) => toast(e.message, 'err'));
+    }));
+    $('an-export-btn').addEventListener('click', async () => {
+      try {
+        const res = await fetch(`/api/admin/analytics/export?range=${encodeURIComponent(S.anRange)}`, { headers: { Authorization: `Bearer ${S.token}` } });
+        if (!res.ok) throw new Error('ดาวน์โหลด CSV ไม่สำเร็จ');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = `baan-krob-analytics-${S.anRange}.csv`; a.click();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+
+    $('refresh-peers-btn').addEventListener('click', () => refreshPeers().catch((e) => toast(e.message, 'err')));
+    $('regen-pair-btn').addEventListener('click', async () => {
+      try { const r = await api('/api/admin/pairing/regenerate', { method: 'POST' }); S.cfg.pairingCode = r.pairingCode; renderSettings(); refreshPeers().catch(() => {}); toast('สร้างรหัสจับคู่ใหม่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    });
+    $('add-peer-btn').addEventListener('click', async () => {
+      try { await api('/api/admin/peers', { method: 'POST', body: JSON.stringify({ url: $('peer-url').value.trim(), pairingCode: $('peer-code').value.trim() }) }); $('peer-url').value = $('peer-code').value = ''; await refreshPeers(); toast('จับคู่ตู้สำเร็จ', 'ok'); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    const onPeerAct = async (ev) => {
+      const b = ev.target.closest('[data-act]'); if (!b) return;
+      const act = b.dataset.act, id = encodeURIComponent(b.dataset.id);
+      if (act === 'del-peer') confirmAction('ยกเลิกจับคู่ตู้', `ยกเลิกเชื่อมต่อ "${b.dataset.name}" ใช่หรือไม่?`, async () => { await api(`/api/admin/peers/${id}`, { method: 'DELETE' }); await refreshPeers(); toast('ยกเลิกจับคู่แล้ว', 'ok'); });
+      if (act === 'peer-unlock') try { await api(`/api/admin/peers/${id}/unlock`, { method: 'POST', body: JSON.stringify({ copies: S.copies }) }); await refreshPeers(); toast('ปลดล็อกตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      if (act === 'peer-reset') try { await api(`/api/admin/peers/${id}/reset`, { method: 'POST' }); await refreshPeers(); toast('รีเซ็ตตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    };
+    $('peers-control-list').addEventListener('click', onPeerAct);
+    $('peers-list').addEventListener('click', onPeerAct);
+
     ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => $(`s-${k}`).addEventListener('input', () => { $(`v-${k}`).textContent = Number($(`s-${k}`).value).toFixed(2); }));
     $('save-all-settings-btn').addEventListener('click', () => {
       const patch = {};
-      CFG_TEXT.forEach((k) => { patch[k] = $(`s-${k}`).value; });
-      CFG_NUM.forEach((k) => { patch[k] = Number($(`s-${k}`).value); });
-      CFG_BOOL.forEach((k) => { patch[k] = $(`s-${k}`).checked; });
+      CFG_TEXT.forEach((k) => { patch[k] = $(`s-${k}`).value; }); CFG_NUM.forEach((k) => { patch[k] = Number($(`s-${k}`).value); }); CFG_BOOL.forEach((k) => { patch[k] = $(`s-${k}`).checked; });
       saveSettings(patch, 'บันทึกการตั้งค่าทั้งหมดแล้ว');
     });
     $('export-cfg-btn').addEventListener('click', (e) => { e.preventDefault(); api('/api/admin/settings/export').then((d) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'baan-krob-config.json'; a.click(); }).catch((err) => toast(err.message, 'err')); });
     $('import-cfg-file').addEventListener('change', async () => {
       const f = $('import-cfg-file').files?.[0]; $('import-cfg-file').value = ''; if (!f) return;
-      try { const obj = JSON.parse(await f.text()); const r = await api('/api/admin/settings/import', { method: 'POST', body: JSON.stringify(obj) }); applyState(r.settings); toast('นำเข้าการตั้งค่าแล้ว', 'ok'); }
-      catch (e) { toast(e.message, 'err'); }
+      try { const obj = JSON.parse(await f.text()); const r = await api('/api/admin/settings/import', { method: 'POST', body: JSON.stringify(obj) }); applyState(r.settings); toast('นำเข้าการตั้งค่าแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
     });
     $('reset-cfg-btn').addEventListener('click', () => confirmAction('คืนค่าเริ่มต้น', 'รีเซ็ตการตั้งค่าทั้งหมดกลับเป็นค่าโรงงาน (ยังคงรหัส PIN เดิมไว้) ใช่หรือไม่?', async () => {
       try { const r = await api('/api/admin/settings/reset', { method: 'POST' }); applyState(r.settings); toast('คืนค่าเริ่มต้นเรียบร้อย', 'ok'); } catch (e) { toast(e.message, 'err'); }
@@ -277,14 +345,12 @@
       const currentPin = $('pin-cur').value.trim(), newPin = $('pin-new').value.trim(), conf = $('pin-confirm').value.trim();
       if (!currentPin || !newPin) return toast('กรุณากรอก PIN ปัจจุบันและ PIN ใหม่', 'err');
       if (newPin !== conf) return toast('PIN ใหม่และช่องยืนยันไม่ตรงกัน', 'err');
-      try { await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ currentPin, newPin }) }); $('pin-cur').value = $('pin-new').value = $('pin-confirm').value = ''; toast('เปลี่ยนรหัส PIN สำเร็จ', 'ok'); }
-      catch (e) { toast(e.message, 'err'); }
+      try { await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ currentPin, newPin }) }); $('pin-cur').value = $('pin-new').value = $('pin-confirm').value = ''; toast('เปลี่ยนรหัส PIN สำเร็จ', 'ok'); } catch (e) { toast(e.message, 'err'); }
     });
     document.querySelectorAll('[data-clean-days]').forEach((b) => b.addEventListener('click', () => {
       const days = Number(b.dataset.cleanDays);
-      confirmAction('ล้างรูปถ่ายในเครื่อง', days === 0 ? 'ลบรูปถ่ายทั้งหมดออกจากเครื่องใช่หรือไม่? (สถิติยอดพิมพ์และกรอบรูปยังอยู่ครบ)' : `ลบรูปถ่ายที่เก่ากว่า ${days} วัน ใช่หรือไม่?`, async () => {
-        try { const r = await api('/api/admin/storage/cleanup', { method: 'POST', body: JSON.stringify({ olderThanDays: days }) }); toast(`ลบแล้ว ${r.removedCount} รอบ`, 'ok'); refreshStorage(); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); }
-        catch (e) { toast(e.message, 'err'); }
+      confirmAction('ล้างรูปถ่ายในเครื่อง', days === 0 ? 'ลบรูปถ่ายทั้งหมดออกจากเครื่องใช่หรือไม่? (สถิติยอดขาย กรอบรูป และบัญชีกำไรยังอยู่ครบ)' : `ลบรูปถ่ายที่เก่ากว่า ${days} วัน ใช่หรือไม่?`, async () => {
+        try { const r = await api('/api/admin/storage/cleanup', { method: 'POST', body: JSON.stringify({ olderThanDays: days }) }); toast(`ลบแล้ว ${r.removedCount} รอบ`, 'ok'); refreshStorage(); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); } catch (e) { toast(e.message, 'err'); }
       });
     }));
 
@@ -295,51 +361,29 @@
     $('refresh-jobs-btn').addEventListener('click', () => refreshJobs().catch((e) => toast(e.message, 'err')));
     $('cal-print-btn').addEventListener('click', async () => {
       const box = $('cal-result'); box.className = 'alert hidden mt-sm';
-      try {
-        const r = await api('/api/admin/printers/test', { method: 'POST' });
-        box.textContent = r.printResult?.printed ? `ส่งพิมพ์ทดสอบ A6 แล้ว (${r.printResult.mode === 'mock' ? 'Dry-Run' : 'Live'})` : (r.printResult?.message || 'พิมพ์ไม่สำเร็จ');
-        box.className = `alert mt-sm ${r.printResult?.printed ? 'alert-ok' : 'alert-err'}`; refreshJobs().catch(() => {});
-      } catch (e) { box.textContent = e.message; box.className = 'alert alert-err mt-sm'; }
+      try { const r = await api('/api/admin/printers/test', { method: 'POST' }); box.textContent = r.printResult?.printed ? `ส่งพิมพ์ทดสอบ A6 แล้ว (${r.printResult.mode === 'mock' ? 'Dry-Run' : 'Live'})` : (r.printResult?.message || 'พิมพ์ไม่สำเร็จ'); box.className = `alert mt-sm ${r.printResult?.printed ? 'alert-ok' : 'alert-err'}`; refreshJobs().catch(() => {}); }
+      catch (e) { box.textContent = e.message; box.className = 'alert alert-err mt-sm'; }
     });
-    $('jobs-list').addEventListener('click', async (ev) => {
-      const b = ev.target.closest('[data-act="retry-job"]'); if (!b) return;
-      try { await api(`/api/admin/print-jobs/${encodeURIComponent(b.dataset.id)}/retry`, { method: 'POST' }); toast('สั่งพิมพ์ใหม่แล้ว', 'ok'); refreshJobs().catch(() => {}); } catch (e) { toast(e.message, 'err'); }
-    });
-    $('frame-file').addEventListener('change', () => {
-      if (S.previewUrl) { URL.revokeObjectURL(S.previewUrl); S.previewUrl = null; }
-      const f = $('frame-file').files?.[0];
-      $('frame-file-name').textContent = f ? f.name : 'ยังไม่ได้เลือกไฟล์';
-      if (!f) { $('frame-preview-box').classList.add('hidden'); return; }
-      S.previewUrl = URL.createObjectURL(f); $('frame-preview-img').src = S.previewUrl; $('frame-preview-box').classList.remove('hidden');
-    });
+    $('jobs-list').addEventListener('click', async (ev) => { const b = ev.target.closest('[data-act="retry-job"]'); if (!b) return; try { await api(`/api/admin/print-jobs/${encodeURIComponent(b.dataset.id)}/retry`, { method: 'POST' }); toast('สั่งพิมพ์ใหม่แล้ว', 'ok'); refreshJobs().catch(() => {}); } catch (e) { toast(e.message, 'err'); } });
+    $('frame-file').addEventListener('change', () => { if (S.previewUrl) { URL.revokeObjectURL(S.previewUrl); S.previewUrl = null; } const f = $('frame-file').files?.[0]; $('frame-file-name').textContent = f ? f.name : 'ยังไม่ได้เลือกไฟล์'; if (!f) { $('frame-preview-box').classList.add('hidden'); return; } S.previewUrl = URL.createObjectURL(f); $('frame-preview-img').src = S.previewUrl; $('frame-preview-box').classList.remove('hidden'); });
     $('frame-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      if (!$('frame-file').files?.[0]) return toast('กรุณาเลือกไฟล์กรอบรูป PNG', 'err');
-      const fd = new FormData();
-      fd.append('name', $('frame-name').value.trim()); fd.append('layout', document.querySelector('input[name="layout"]:checked').value); fd.append('file', $('frame-file').files[0]);
+      ev.preventDefault(); if (!$('frame-file').files?.[0]) return toast('กรุณาเลือกไฟล์กรอบรูป PNG', 'err');
+      const fd = new FormData(); fd.append('name', $('frame-name').value.trim()); fd.append('layout', document.querySelector('input[name="layout"]:checked').value); fd.append('file', $('frame-file').files[0]);
       $('frame-upload-btn').disabled = true; $('frame-warning').classList.add('hidden');
-      try {
-        const r = await api('/api/admin/frames', { method: 'POST', body: fd });
-        if (r.warning) { $('frame-warning').textContent = `⚠ ${r.warning}`; $('frame-warning').classList.remove('hidden'); }
-        $('frame-form').reset(); $('frame-file-name').textContent = 'ยังไม่ได้เลือกไฟล์'; $('frame-preview-box').classList.add('hidden'); await refreshFrames(); toast('อัปโหลดกรอบรูปแล้ว', 'ok');
-      } catch (e) { toast(e.message, 'err'); } finally { $('frame-upload-btn').disabled = false; }
+      try { const r = await api('/api/admin/frames', { method: 'POST', body: fd }); if (r.warning) { $('frame-warning').textContent = `⚠ ${r.warning}`; $('frame-warning').classList.remove('hidden'); } $('frame-form').reset(); $('frame-file-name').textContent = 'ยังไม่ได้เลือกไฟล์'; $('frame-preview-box').classList.add('hidden'); await refreshFrames(); toast('อัปโหลดกรอบรูปแล้ว', 'ok'); }
+      catch (e) { toast(e.message, 'err'); } finally { $('frame-upload-btn').disabled = false; }
     });
     $('frames-list').addEventListener('click', async (ev) => {
       const b = ev.target.closest('[data-act]'); if (!b) return;
-      if (b.dataset.act === 'toggle-frame') {
-        try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.next === 'true' }) }); await refreshFrames(); } catch (e) { toast(e.message, 'err'); }
-      } else if (b.dataset.act === 'del-frame') {
-        confirmAction('ลบกรอบรูป', `ต้องการลบ "${b.dataset.name}" ใช่หรือไม่?`, async () => {
-          try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' }); await refreshFrames(); toast('ลบกรอบรูปแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
-        });
-      }
+      if (b.dataset.act === 'toggle-frame') { try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.next === 'true' }) }); await refreshFrames(); } catch (e) { toast(e.message, 'err'); } }
+      else if (b.dataset.act === 'del-frame') confirmAction('ลบกรอบรูป', `ต้องการลบ "${b.dataset.name}" ใช่หรือไม่?`, async () => { try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' }); await refreshFrames(); toast('ลบกรอบรูปแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); } });
     });
     $('gallery-grid').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'reprint') return doReprint(b.dataset.id);
       const s = S.sessions.find((x) => x.id === b.dataset.id); if (!s) return;
       S.modalSid = s.id; $('sm-title').textContent = `รอบถ่าย ${fmtTime(s.createdAt)}`;
-      $('sm-meta').textContent = `${LAYOUTS[s.layout] || s.layout} • ${FILTERS[s.filter] || s.filter} • พิมพ์ ${s.printCount || 0} ใบ`;
+      $('sm-meta').textContent = `${LAYOUTS[s.layout] || s.layout} • ${FILTERS[s.filter] || s.filter} • พิมพ์ ${s.printCount || 0} ใบ • รายรับ ${s.revenue ?? '-'}฿`;
       $('sm-photo').src = s.photoUrl || ''; $('sm-dl-photo').href = `/api/sessions/${encodeURIComponent(s.id)}/download/photo`;
       $('sm-gif-fig').classList.toggle('hidden', !s.gifUrl); $('sm-dl-gif').classList.toggle('hidden', !s.gifUrl);
       if (s.gifUrl) { $('sm-gif').src = s.gifUrl; $('sm-dl-gif').href = `/api/sessions/${encodeURIComponent(s.id)}/download/gif`; }

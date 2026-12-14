@@ -42,13 +42,19 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
   return {
     STATES, getState: () => state, getSnapshot, remainingSeconds, dispose: clearTimers,
     setLastCompletedSession: (s) => { lastCompletedSession = s ? { ...s } : null; },
-    unlock({ copies = 1, idleTimeoutSeconds = 180 } = {}) {
+    unlock({ copies = 1, revenue, idleTimeoutSeconds = 180 } = {}) {
       if (state !== STATES.STANDBY) throw stateErr(`ไม่สามารถปลดล็อกได้ในสถานะ ${state}`, 409);
       const parsed = Number(copies);
       if (![0, 1, 2].includes(parsed)) throw stateErr('จำนวนใบพิมพ์ต้องเป็น 0, 1 หรือ 2 เท่านั้น', 400);
       clearTimers();
       state = STATES.UNLOCKED;
-      activeSession = { id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, copies: parsed, createdAt: new Date().toISOString(), status: STATES.UNLOCKED };
+      activeSession = {
+        id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        copies: parsed,
+        ...(revenue !== undefined && Number.isFinite(Number(revenue)) ? { revenue: Math.max(0, Math.round(Number(revenue))) } : {}),
+        createdAt: new Date().toISOString(),
+        status: STATES.UNLOCKED
+      };
       startIdleTimer(idleTimeoutSeconds);
       return { ...activeSession };
     },
