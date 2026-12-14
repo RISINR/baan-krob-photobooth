@@ -45,6 +45,7 @@
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: var(--border-w) solid var(--border); }
 .topbar-row, .status-row, .tabs { max-width: 1040px; margin: 0 auto; padding: 8px 14px; }
 .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brand-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-row { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 0; }
 .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
 .p-ok { color: var(--ok); border-color: var(--ok); }
@@ -102,7 +103,20 @@
 .g-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 
 .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 14px; }
-.modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.65); }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(15, 12, 11, 0.86); }
+body.modal-open { overflow: hidden; }
+.sticky-save-bar { position: sticky; bottom: 8px; z-index: 15; padding: 8px; background: var(--surface); border: var(--border-w) solid var(--border); border-radius: var(--radius); }
+@media (max-width: 640px) {
+  .topbar-row, .status-row, .tabs { padding: 6px 10px; }
+  #event-sub { display: none; }
+  #logout-btn, #lan-btn { white-space: nowrap; min-height: 34px; padding: 4px 10px; }
+  .status-row { gap: 4px; padding-top: 0; }
+  .status-row .pill { padding: 3px 9px; font-size: 0.74rem; }
+  .tabs { display: flex; overflow-x: auto; gap: 6px; padding-top: 2px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab-btn { flex: 0 0 auto; white-space: nowrap; min-height: 40px; padding: 6px 14px; }
+  .sm-fig img { max-height: 185px; }
+}
 .modal-card { position: relative; z-index: 1; width: 100%; max-height: 90vh; overflow-y: auto; background: var(--surface); border: var(--border-w) solid var(--border); border-bottom: 4px solid var(--lip-soft); border-radius: var(--radius); padding: 16px; }
 .modal-sm { max-width: 380px; }
 .modal-lg { max-width: 660px; }

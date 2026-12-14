@@ -16,6 +16,7 @@
   };
   const FILTERS = [
     { id: 'natural', key: 'filterNatural', css: 'brightness(1.03) saturate(1.06)' },
+    { id: 'soft-glow', key: 'filterSoftGlow', css: 'brightness(1.09) contrast(0.94) saturate(1.06)' },
     { id: 'zine-bw', key: 'filterZineBw', css: 'grayscale(1) contrast(1.45) brightness(0.96)' },
     { id: 'vintage', key: 'filterVintage', css: 'sepia(0.32) contrast(1.06) brightness(1.03) saturate(0.82)' }
   ];
@@ -23,7 +24,7 @@
   const stages = { STANDBY: $('stage-standby'), CAPTURE: $('stage-capture'), SELECT_FILTER: $('stage-studio'), RESULT: $('stage-result') };
   const st = {
     stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
-    captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], retakeUsed: false,
+    captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], activeSlot: 0, retakeUsed: false,
     isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, wsOk: false,
     autoTimer: null, autoSec: 45, frameCache: new Map(), lastKey: 0,
     cfg: {
@@ -60,6 +61,7 @@
   const curFilter = () => FILTERS.find((f) => f.id === st.filterId) || FILTERS[0];
   const buildFilterCss = () => {
     const b = st.cfg.filterBrightness ?? 1.03, c = st.cfg.filterContrast ?? 1.0, s = st.cfg.filterSaturation ?? 1.06;
+    if (st.filterId === 'soft-glow') return `brightness(${(b * 1.06).toFixed(2)}) contrast(${(0.95 * c).toFixed(2)}) saturate(${s})`;
     if (st.filterId === 'zine-bw') return `grayscale(1) brightness(${b}) contrast(${(1.45 * c).toFixed(2)})`;
     if (st.filterId === 'vintage') return `sepia(0.32) brightness(${b}) contrast(${(1.06 * c).toFixed(2)}) saturate(${(s * 0.77).toFixed(2)})`;
     return `brightness(${b}) contrast(${c}) saturate(${s})`;
@@ -68,7 +70,7 @@
 
   function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
-    if (st.cfg.standbyHeadline) { const sb = document.querySelector('.status-banner'); if (sb) sb.textContent = st.cfg.standbyHeadline; }
+    if (st.cfg.standbyHeadline) { const sb = document.querySelector('.status-banner [data-i18n="standbyTitle"]'); if (sb) sb.textContent = st.cfg.standbyHeadline; }
     const info = I18n.getLangInfo();
     $('lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
     $('lang-code').textContent = info.short;
@@ -176,6 +178,8 @@
         if (st.runId !== runId) return;
         $('capture-shot-pill').textContent = I18n.t('shotProgress', { n: i + 1, total });
         $('countdown-shot').textContent = I18n.t('shotProgress', { n: i + 1, total });
+        const hintEl = document.querySelector('.countdown-hint');
+        if (hintEl) hintEl.textContent = I18n.t('pose' + ((i % 6) + 1));
         $('countdown-box').classList.remove('hidden');
         const cdMax = Math.max(2, Math.min(5, Number(st.cfg.countdownSeconds) || 3));
         for (let c = cdMax; c >= 1; c--) {
@@ -194,7 +198,7 @@
         await sleep(Math.max(300, Number(st.cfg.shotDelayMs) || 750));
       }
       if (st.runId !== runId) return;
-      st.isCapturing = false; st.picked = [0, 1, 2, 3]; stopCamera(); enterStudioStage();
+      st.isCapturing = false; st.picked = [0, 1, 2, 3]; st.activeSlot = 0; stopCamera(); enterStudioStage();
     } catch (_e) {
       if (st.runId !== runId) return;
       st.isCapturing = false; $('cam-start-bar').classList.remove('hidden');
@@ -229,7 +233,7 @@
     st.frames.forEach((f) => {
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'fp-card' + (f.id === st.frameId ? ' selected' : '');
-      btn.innerHTML = '<div class="fp-thumb checkerboard"><img alt=""></div><span class="fp-name"></span>';
+      btn.innerHTML = '<div class="fp-thumb"><img alt=""></div><span class="fp-name"></span>';
       btn.querySelector('img').src = frameUrl(f);
       btn.querySelector('.fp-name').textContent = f.name || 'Frame';
       btn.onclick = () => { unlockAudio(); tone(560, 0.04, 'sine', 0.08); st.frameId = f.id; renderStudio(); };
@@ -237,10 +241,18 @@
     });
     const isPick6 = st.captureMode !== '4-direct' && st.shots.length > 4;
     $('pick-section').classList.toggle('hidden', !isPick6);
-    $('studio-hint').textContent = isPick6 ? I18n.t('pick4Hint', { total: st.shots.length }) : '';
+    $('studio-hint').textContent = isPick6 ? I18n.t('pickSlotHint') : '';
     $('btn-retake').classList.toggle('hidden', !(st.captureMode === '4-direct' && st.cfg.allowRetake !== false && !st.retakeUsed));
     $('studio-error').classList.add('hidden');
     if (isPick6) {
+      const sb = $('slot-bar'); sb.innerHTML = '';
+      for (let sIdx = 0; sIdx < 4; sIdx += 1) {
+        const sBtn = document.createElement('button');
+        sBtn.type = 'button'; sBtn.className = 'btn slot-pill' + (st.activeSlot === sIdx ? ' active' : '');
+        sBtn.textContent = I18n.t('slotLabel', { n: sIdx + 1 });
+        sBtn.onclick = () => { unlockAudio(); tone(540, 0.04, 'sine', 0.07); st.activeSlot = sIdx; renderStudio(); };
+        sb.appendChild(sBtn);
+      }
       const pg = $('pick-grid'); pg.innerHTML = '';
       st.shots.forEach((s, idx) => {
         const pos = st.picked.indexOf(idx), btn = document.createElement('button');
@@ -250,8 +262,11 @@
         btn.onclick = () => {
           unlockAudio(); tone(620, 0.04, 'sine', 0.08);
           const cur = st.picked.indexOf(idx);
-          if (cur >= 0) st.picked[cur] = null;
-          else { const empty = st.picked.indexOf(null); if (empty >= 0) st.picked[empty] = idx; else { st.picked.shift(); st.picked.push(idx); } }
+          if (cur >= 0) st.activeSlot = cur;
+          else {
+            st.picked[st.activeSlot] = idx;
+            st.activeSlot = (st.activeSlot + 1) % 4;
+          }
           renderStudio();
         };
         pg.appendChild(btn);
@@ -293,6 +308,10 @@
   function renderResult(s, printRes) {
     $('result-photo').src = s.photoUrl || ''; $('result-gif').src = s.gifUrl || '';
     $('result-qr').src = s.qrDataUrl || ''; $('result-url').textContent = s.downloadUrl || '';
+    const hasWifi = Boolean(s.wifiQrDataUrl && s.wifiSsid);
+    $('wifi-qr-card').classList.toggle('hidden', !hasWifi);
+    $('result-dl-step').classList.toggle('hidden', !hasWifi);
+    if (hasWifi) { $('result-wifi-qr').src = s.wifiQrDataUrl; $('result-wifi-label').textContent = I18n.t('wifiStep1', { ssid: s.wifiSsid }); }
     const copies = Number(s.copiesRequested != null ? s.copiesRequested : (s.printCount || 0));
     let msg = I18n.t('printDigital');
     if (printRes && printRes.failed) msg = I18n.t('printFailed');
@@ -375,6 +394,7 @@
     $('lang-grid').appendChild(b);
   });
   $('btn-lang').onclick = () => $('lang-modal').classList.remove('hidden');
+  $('btn-lang-close').onclick = () => $('lang-modal').classList.add('hidden');
   $('lang-modal').onclick = (e) => { if (e.target === $('lang-modal')) $('lang-modal').classList.add('hidden'); };
   $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
   $('btn-start-shoot').onclick = runCaptureSequence;

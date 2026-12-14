@@ -23,9 +23,12 @@
   "gifEnabled": true,
   "gifDelayMs": 650,
   "gifWidth": 400,
+  "stampDate": true,
   "defaultCopies": 1,
   "autoLockSeconds": 45,
   "idleTimeoutSeconds": 180,
+  "wifiSsid": "",
+  "wifiPassword": "",
   "printMode": "mock",
   "printerName": ""
 }

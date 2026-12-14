@@ -62,13 +62,16 @@ test('Pro settings: PATCH validation, no PIN leak, WS broadcast, gifEnabled=fals
       soundEnabled: false,
       flashEnabled: false,
       allowRetake: false,
-      defaultFilter: 'vintage',
+      defaultFilter: 'soft-glow',
       filterBrightness: 1.15,
       filterContrast: 1.2,
       filterSaturation: 0.85,
       gifEnabled: false,
       gifDelayMs: 500,
       gifWidth: 540,
+      stampDate: true,
+      wifiSsid: 'BaanKrob_WiFi',
+      wifiPassword: 'secret-shop-password',
       defaultCopies: 2,
     }),
   });
@@ -77,12 +80,16 @@ test('Pro settings: PATCH validation, no PIN leak, WS broadcast, gifEnabled=fals
   assert.equal(patchBody.settings.shopName, 'ร้านทดสอบโปร');
   assert.equal(patchBody.settings.gifEnabled, false);
   assert.equal(patchBody.settings.filterBrightness, 1.15);
+  assert.equal(patchBody.settings.wifiSsid, 'BaanKrob_WiFi');
+  assert.equal(patchBody.settings.wifiPassword, 'secret-shop-password');
   assert.equal('adminPin' in patchBody.settings, false);
 
   const pubState = await (await fetch(`${baseUrl}/api/state`)).json();
   assert.equal(pubState.defaultLang, 'en');
   assert.equal(pubState.animationsEnabled, false);
   assert.equal(pubState.gifEnabled, false);
+  assert.equal(pubState.wifiSsid, 'BaanKrob_WiFi');
+  assert.equal('wifiPassword' in pubState, false);
   assert.equal('adminPin' in pubState, false);
 
   // Validation error rejects out-of-range
@@ -105,6 +112,13 @@ test('Pro settings: PATCH validation, no PIN leak, WS broadcast, gifEnabled=fals
   assert.equal(compRes.status, 200);
   const compBody = await compRes.json();
   assert.equal(compBody.session.gifUrl, null);
+  assert.equal(compBody.session.wifiSsid, 'BaanKrob_WiFi');
+  assert.match(compBody.session.wifiQrDataUrl || '', /^data:image\/png;base64,/);
+  assert.equal('wifiPassword' in compBody.session, false);
+  const pubSession = await (await fetch(`${baseUrl}/api/sessions/${sid}/public`)).json();
+  assert.equal(pubSession.wifiSsid, 'BaanKrob_WiFi');
+  assert.match(pubSession.wifiQrDataUrl || '', /^data:image\/png;base64,/);
+  assert.equal('wifiPassword' in pubSession, false);
   assert.equal(fs.existsSync(path.join(env.dataDir, 'sessions', sid, 'animation.gif')), false);
   const meta = await sharp(path.join(env.dataDir, 'sessions', sid, 'photo.png')).metadata();
   assert.equal(meta.width, CANVAS_WIDTH);

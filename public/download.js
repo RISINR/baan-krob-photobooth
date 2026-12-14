@@ -9,7 +9,10 @@
     const info = I18n.getLangInfo();
     $('dl-lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
     $('dl-lang-code').textContent = info.short;
-    if (currentSession) renderRawLinks(currentSession);
+    if (currentSession) {
+      $('dl-time').textContent = currentSession.createdAt ? new Date(currentSession.createdAt).toLocaleString(info.locale || 'th-TH') : '';
+      renderRawLinks(currentSession);
+    }
   }
   function renderRawLinks(s) {
     const grid = $('dl-raw-grid'), id = encodeURIComponent(s.id), urls = Array.isArray(s.rawUrls) ? s.rawUrls : [];
@@ -34,6 +37,7 @@
       $('dl-lang-grid').appendChild(b);
     });
     $('dl-lang-btn').onclick = () => $('dl-lang-modal').classList.remove('hidden');
+    $('dl-lang-close').onclick = () => $('dl-lang-modal').classList.add('hidden');
     $('dl-lang-modal').onclick = (e) => { if (e.target === $('dl-lang-modal')) $('dl-lang-modal').classList.add('hidden'); };
     applyLang();
     fetch('/api/state').then((r) => r.json()).then((st) => {
@@ -52,10 +56,23 @@
       currentSession = s;
       if (s.shopName) $('dl-shop').textContent = s.shopName;
       $('dl-frame').textContent = s.frameName || 'Photo Booth';
-      $('dl-time').textContent = s.createdAt ? new Date(s.createdAt).toLocaleString() : '';
+      const info = I18n.getLangInfo();
+      $('dl-time').textContent = s.createdAt ? new Date(s.createdAt).toLocaleString(info.locale || 'th-TH') : '';
       const id = encodeURIComponent(s.id);
       $('dl-photo-img').src = s.photoUrl || ('/api/sessions/' + id + '/download/photo');
       $('dl-photo-btn').href = '/api/sessions/' + id + '/download/photo';
+      if (navigator.share && navigator.canShare) {
+        const sb = $('dl-share-btn');
+        sb.classList.remove('hidden');
+        sb.onclick = async () => {
+          try {
+            const blob = await (await fetch($('dl-photo-btn').href)).blob();
+            const file = new File([blob], 'baan-krob-' + s.id + '.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: s.shopName || 'Photo Booth' });
+            else await navigator.share({ title: s.shopName || 'Photo Booth', url: location.href });
+          } catch (_e) {}
+        };
+      }
       const gifCard = $('dl-gif-img').closest('.dl-card');
       if (s.gifUrl) {
         $('dl-gif-img').src = s.gifUrl;

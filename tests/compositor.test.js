@@ -115,6 +115,13 @@ test('compositeA6 renders 4-grid and dual-strip layouts with filters at 1240x174
       filterId: 'vintage',
       frameFile: 'baan-krob-dual-strip.png',
     },
+    {
+      name: '4-grid-soft-glow-stamped',
+      layoutId: '4-grid',
+      filterId: 'soft-glow',
+      frameFile: 'baan-krob-classic-grid.png',
+      stampDate: true,
+    },
   ];
 
   for (const c of cases) {
@@ -125,6 +132,7 @@ test('compositeA6 renders 4-grid and dual-strip layouts with filters at 1240x174
       photos,
       layoutId: c.layoutId,
       filterId: c.filterId,
+      stampDate: Boolean(c.stampDate),
       framePath,
       outputPath,
     });

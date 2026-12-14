@@ -38,7 +38,7 @@
           </div>
           <p class="poster-event" id="standby-event">February Street Art Event</p>
           <h1 class="poster-shop" id="standby-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
-          <div class="status-banner" data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</div>
+          <div class="status-banner" role="status"><span class="status-dot"></span><span data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</span></div>
           <p class="poster-sub" data-i18n="standbySub">ถ่ายสนุกก่อน แล้วค่อยเลือกกรอบและโทนสีได้เต็มตา</p>
           <div class="steps-row">
             <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="14" r="3.5"/></svg><span data-i18n="stepShoot">1. ถ่ายรูป</span></span>
@@ -88,7 +88,7 @@
           <div class="studio-preview-pane"><canvas id="studio-canvas" width="420" height="592"></canvas></div>
           <div class="studio-controls-pane">
             <div><h3 class="ctrl-label" data-i18n="frameTitle">เลือกกรอบรูป</h3><div class="frame-picker-row" id="frame-picker-row"></div></div>
-            <div id="pick-section"><div class="pick-grid" id="pick-grid"></div></div>
+            <div id="pick-section"><div class="slot-bar" id="slot-bar"></div><div class="pick-grid" id="pick-grid"></div></div>
             <div><h3 class="ctrl-label" data-i18n="filterTitle">โทนสีภาพ</h3><div class="filter-row" id="filter-row"></div></div>
             <div class="studio-actions">
               <button type="button" class="btn hidden" id="btn-retake" data-i18n="retakeOnce">ถ่ายใหม่ (1 ครั้ง)</button>
@@ -117,7 +117,10 @@
           <div class="result-side-pane">
             <div class="qr-box">
               <span class="pill" data-i18n="qrBadge">สแกนรับไฟล์ลงมือถือ</span>
-              <img id="result-qr" alt="QR Code">
+              <div class="qr-pair" id="qr-pair">
+                <div class="qr-card hidden" id="wifi-qr-card"><img id="result-wifi-qr" alt="Wi-Fi QR"><span class="qr-step" id="result-wifi-label"></span></div>
+                <div class="qr-card"><img id="result-qr" alt="QR Code"><span class="qr-step hidden" id="result-dl-step" data-i18n="wifiStep2">2. สแกนรับรูป &amp; GIF</span></div>
+              </div>
               <p class="qr-hint" data-i18n="qrHint">เชื่อม Wi-Fi ของร้านแล้วสแกนเพื่อบันทึกภาพ A6, GIF และรูปต้นฉบับ</p>
               <span class="qr-url" id="result-url"></span>
             </div>
@@ -128,7 +131,7 @@
     </section>
 
     <div class="overlay hidden" id="processing-overlay"><div class="modal-card"><div class="dev-anim" aria-hidden="true"><div class="dev-slot"></div><div class="dev-polaroid"><span>◡‿◡</span></div><span class="dev-spark s1">✦</span><span class="dev-spark s2">♥</span></div><p data-i18n="processing">กำลังแต่งรูปและสร้างไฟล์...</p></div></div>
-    <div class="overlay hidden" id="lang-modal"><div class="modal-card lang-modal-card"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><div class="lang-grid" id="lang-grid"></div></div></div>
+    <div class="overlay hidden" id="lang-modal"><div class="modal-card lang-modal-card"><div class="modal-top"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><button type="button" class="btn btn-sm" id="btn-lang-close" data-i18n="closeBtn">ปิด</button></div><div class="lang-grid" id="lang-grid"></div></div></div>
     <div class="cam-flash" id="cam-flash"></div>
   </div>
   <script src="/i18n.js"></script>

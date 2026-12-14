@@ -23,6 +23,9 @@ const sendErr = (res, err) => fail(res, err?.statusCode || 500, err?.message || 
 const multerWrap = (mw) => (req, res, next) => mw(req, res, (err) => (err ? fail(res, 400, `อัปโหลดไฟล์ไม่สำเร็จ: ${err.message}`) : next()));
 const detectExt = (b, m = '') => (b?.[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || m === 'image/png' ? '.png' : m === 'image/webp' ? '.webp' : '.jpg';
 
+const escWifi = (v) => String(v || '').replace(/([\\;,:"])/g, '\\$1');
+const buildWifiQr = (ssid, pass) => `WIFI:T:${pass ? 'WPA' : 'nopass'};S:${escWifi(ssid)};P:${escWifi(pass)};;`;
+
 function safePath(baseDir, ...segs) {
   if (!segs.every(isSafeSeg)) return null;
   const base = path.resolve(baseDir), target = path.resolve(base, ...segs);
@@ -76,13 +79,14 @@ function createApp(options = {}) {
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   };
   const getSettingsPayload = () => configManager.getPublic();
+  const getAdminSettingsPayload = () => configManager.getAdminSettings();
   const getPublicStatePayload = () => ({ ...stateMachine.getSnapshot(), ...getSettingsPayload(), lanUrl: getNet().lanUrl, kioskCount: getKioskCount() });
   const getDashboardPayload = () => {
     const net = getNet(), stats = storage.getStats();
     return {
       today: stats.today, totals: stats.totals, sessions: storage.getSessions(),
       network: { lanIp: net.lanIp, port: net.port, kioskUrl: net.kioskUrl, adminUrl: net.adminUrl },
-      settings: getSettingsPayload()
+      settings: getAdminSettingsPayload()
     };
   };
   const syncState = () => broadcast('STATE_SYNC', getPublicStatePayload());
@@ -179,7 +183,7 @@ function createApp(options = {}) {
       }
       const fp = frame ? path.join(storage.framesDir, frame.filename) : null;
       const filterTuning = { brightness: cfg.filterBrightness, contrast: cfg.filterContrast, saturation: cfg.filterSaturation };
-      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, filterTuning, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
+      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, filterTuning, stampDate: cfg.stampDate !== false, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
       if (cfg.gifEnabled !== false) {
         await compositor.generateGif({ photos: rawPaths, filterId, filterTuning, outputPath: gifPath, width: cfg.gifWidth || 400, delayMs: cfg.gifDelayMs || 650 });
       }
@@ -192,6 +196,7 @@ function createApp(options = {}) {
 
     const downloadUrl = `http://${net.lanIp}:${net.port}/download/${sessionId}`;
     const qrDataUrl = await QRCode.toDataURL(downloadUrl, { margin: 2, width: 320 });
+    const wifiQrDataUrl = cfg.wifiSsid ? await QRCode.toDataURL(buildWifiQr(cfg.wifiSsid, cfg.wifiPassword), { margin: 2, width: 240 }) : null;
     let finalPrint;
     if (activeSession.copies > 0) {
       const pr = await executePrint({ filePath: photoPath, copies: activeSession.copies, type: 'session', sessionId });
@@ -206,7 +211,8 @@ function createApp(options = {}) {
       copiesRequested: activeSession.copies, printCount: finalPrint.printed ? activeSession.copies : 0, printMode: cfg.printMode,
       photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
       thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
-      rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl
+      rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl,
+      wifiSsid: cfg.wifiSsid || '', wifiQrDataUrl
     };
     storage.addSession(sessionRecord);
     stateMachine.finishResult(sessionId, cfg.autoLockSeconds, sessionRecord);
@@ -224,7 +230,8 @@ function createApp(options = {}) {
     return res.json({
       id: s.id, createdAt: s.createdAt, layout: s.layout, filter: s.filter, frameName: s.frameName,
       photoUrl: s.photoUrl, gifUrl: s.gifUrl, rawUrls: s.rawUrls, qrDataUrl: s.qrDataUrl,
-      downloadUrl: s.downloadUrl, shopName: configManager.get().shopName
+      downloadUrl: s.downloadUrl, wifiSsid: s.wifiSsid || '', wifiQrDataUrl: s.wifiQrDataUrl || null,
+      shopName: configManager.get().shopName
     });
   });
   app.get('/api/sessions/:id/download/:type', (req, res) => {
@@ -280,9 +287,9 @@ function createApp(options = {}) {
   });
   app.patch('/api/admin/settings', requireAdmin, (req, res) => {
     try {
-      const settings = getSettingsPayload(configManager.update(req.body || {}));
-      broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
-      res.json({ ok: true, settings });
+      configManager.update(req.body || {});
+      broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
+      res.json({ ok: true, settings: getAdminSettingsPayload() });
     } catch (err) { fail(res, 400, err.message); }
   });
   app.post('/api/admin/pin', requireAdmin, (req, res) => {
@@ -297,13 +304,12 @@ function createApp(options = {}) {
   });
   app.post('/api/admin/settings/reset', requireAdmin, (req, res) => {
     configManager.resetDefaults();
-    const settings = getSettingsPayload();
-    broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
-    return res.json({ ok: true, settings });
+    broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
+    return res.json({ ok: true, settings: getAdminSettingsPayload() });
   });
   app.get('/api/admin/settings/export', requireAdmin, (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="baan-krob-config.json"');
-    res.type('application/json').send(JSON.stringify(getSettingsPayload(), null, 2) + '\n');
+    res.type('application/json').send(JSON.stringify(getAdminSettingsPayload(), null, 2) + '\n');
   });
   app.post('/api/admin/settings/import', requireAdmin, (req, res) => {
     try {
@@ -311,9 +317,8 @@ function createApp(options = {}) {
       if (!body) return fail(res, 400, 'ไฟล์ตั้งค่าต้องเป็น JSON Object');
       delete body.adminPin;
       configManager.update(body);
-      const settings = getSettingsPayload();
-      broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
-      return res.json({ ok: true, settings });
+      broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
+      return res.json({ ok: true, settings: getAdminSettingsPayload() });
     } catch (err) { return fail(res, 400, err.message); }
   });
   app.get('/api/admin/storage', requireAdmin, (req, res) => res.json({ ok: true, ...storage.getDiskUsage() }));

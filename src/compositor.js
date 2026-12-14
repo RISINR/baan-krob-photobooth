@@ -16,6 +16,12 @@ function applyFilter(pipeline, filterId, tuning = {}) {
     const zc = Math.round(1.45 * c * 100) / 100;
     return out.grayscale().modulate({ brightness: b }).linear(zc, -(128 * (zc - 1)));
   }
+  if (filterId === 'soft-glow') {
+    const gc = Math.round(0.95 * c * 100) / 100;
+    return out.modulate({ brightness: b * 1.06, saturation: s })
+      .recomb([[1.04, 0.02, 0.01], [0.01, 1.02, 0.02], [0.01, 0.02, 1.05]])
+      .linear(gc, 8);
+  }
   if (filterId === 'vintage') {
     out = out.modulate({ brightness: b, saturation: Math.max(0.2, s * 0.77) })
       .recomb([[1.08, 0.08, 0.02], [0.02, 0.99, 0.01], [0.0, 0.02, 0.86]]);
@@ -26,7 +32,15 @@ function applyFilter(pipeline, filterId, tuning = {}) {
   return out;
 }
 
-async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', filterTuning, framePath, outputPath }) {
+function buildDateStampSvg() {
+  const d = new Date();
+  const label = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}">
+    <text x="1186" y="1720" text-anchor="end" font-family="Arial,sans-serif" font-size="22" font-weight="bold" letter-spacing="2" fill="#2c2420" stroke="#ffffff" stroke-width="4" paint-order="stroke" opacity="0.82">${label}</text>
+  </svg>`);
+}
+
+async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', filterTuning, stampDate = false, framePath, outputPath }) {
   if (!Array.isArray(photos) || !photos.length || !outputPath) throw new Error('compositeA6 requires photos and outputPath');
   const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
   const cache = new Map();
@@ -48,6 +62,7 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
     if (meta.width !== CANVAS_WIDTH || meta.height !== CANVAS_HEIGHT) fp = fp.resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' });
     composites.push({ input: await fp.png().toBuffer(), left: 0, top: 0, blend: 'over' });
   }
+  if (stampDate) composites.push({ input: buildDateStampSvg(), left: 0, top: 0, blend: 'over' });
   ensureDir(outputPath);
   await sharp({ create: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4, background: '#ffffff' } })
     .composite(composites).withMetadata({ density: DPI }).png().toFile(outputPath);

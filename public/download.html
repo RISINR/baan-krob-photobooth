@@ -45,7 +45,11 @@
 
       <section class="dl-card dl-taped">
         <div class="dl-media"><img id="dl-photo-img" alt="A6"></div>
-        <a class="btn btn-primary dl-full" id="dl-photo-btn" href="#" download data-i18n="dlPhotoBtn">บันทึกรูปภาพ (A6)</a>
+        <div class="dl-btn-stack">
+          <a class="btn btn-primary dl-full" id="dl-photo-btn" href="#" download data-i18n="dlPhotoBtn">บันทึกรูปภาพ (A6)</a>
+          <button type="button" class="btn dl-full hidden" id="dl-share-btn" data-i18n="dlShareBtn">แชร์ / ส่งลงมือถือ</button>
+        </div>
+        <p class="dl-tip" data-i18n="dlSaveTip">บน iPhone / Android แตะค้างที่รูปเพื่อบันทึกลงอัลบั้มได้เช่นกัน</p>
       </section>
 
       <section class="dl-card">
@@ -62,7 +66,7 @@
 
   <div class="dl-overlay hidden" id="dl-lang-modal">
     <div class="dl-card dl-modal">
-      <h3 data-i18n="chooseLang">เลือกภาษา / Language</h3>
+      <div class="dl-modal-top"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><button type="button" class="btn dl-lang-btn" id="dl-lang-close" data-i18n="closeBtn">ปิด</button></div>
       <div class="dl-lang-grid" id="dl-lang-grid"></div>
     </div>
   </div>

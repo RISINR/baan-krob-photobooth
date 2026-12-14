@@ -9,15 +9,15 @@ const DEFAULT_CONFIG = {
   captureMode: '6-pick-4', countdownSeconds: 3, shotDelayMs: 750,
   cameraQuality: 'hd', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
   defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06,
-  gifEnabled: true, gifDelayMs: 650, gifWidth: 400,
+  gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
-  printMode: 'mock', printerName: ''
+  wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: ''
 };
 const KEYS = Object.keys(DEFAULT_CONFIG);
 const ENUM_RULES = {
   printMode: ['mock', 'live'], theme: ['darkroom', 'gallery', 'zine'],
   defaultLang: ['th', 'en', 'zh', 'lo'], captureMode: ['6-pick-4', '4-direct'],
-  cameraQuality: ['sd', 'hd', 'fhd'], defaultFilter: ['natural', 'zine-bw', 'vintage'],
+  cameraQuality: ['sd', 'hd', 'fhd'], defaultFilter: ['natural', 'soft-glow', 'zine-bw', 'vintage'],
   gifWidth: [320, 400, 540], defaultCopies: [0, 1, 2]
 };
 const RANGE_RULES = {
@@ -25,7 +25,7 @@ const RANGE_RULES = {
   gifDelayMs: [200, 1500, 'int'], autoLockSeconds: [5, 600, 'int'], idleTimeoutSeconds: [30, 1800, 'int'],
   filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float']
 };
-const BOOL_KEYS = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled'];
+const BOOL_KEYS = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 const ENV_MAP = {
   PORT: ['port', 'num'], HOST_IP: ['hostIp', 'trim'], ADMIN_PIN: ['adminPin', 'str'],
   AUTO_LOCK_SECONDS: ['autoLockSeconds', 'num'], IDLE_TIMEOUT_SECONDS: ['idleTimeoutSeconds', 'num'],
@@ -46,9 +46,15 @@ function saveConfig(configPath, cfg) {
   return out;
 }
 
-function toPublicConfig(cfg) {
+function toAdminSettings(cfg) {
   const out = {};
   for (const k of KEYS) if (k !== 'adminPin') out[k] = cfg[k];
+  return out;
+}
+
+function toPublicConfig(cfg) {
+  const out = toAdminSettings(cfg);
+  delete out.wifiPassword;
   return out;
 }
 
@@ -90,6 +96,7 @@ function createConfigManager(options = {}) {
   return {
     get: () => current,
     getPublic: () => toPublicConfig(current),
+    getAdminSettings: () => toAdminSettings(current),
     update(patch = {}) {
       const next = { ...current };
       for (const [k, allowed] of Object.entries(ENUM_RULES)) {
@@ -107,7 +114,7 @@ function createConfigManager(options = {}) {
         }
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
-      for (const k of ['printerName', 'hostIp', 'standbyHeadline']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
+      for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
       for (const k of ['shopName', 'eventName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
       saveConfig(current.configPath, next);
       current = next;
@@ -130,5 +137,5 @@ function createConfigManager(options = {}) {
 
 module.exports = {
   DEFAULT_CONFIG, VALID_THEMES: ENUM_RULES.theme, VALID_CAPTURE_MODES: ENUM_RULES.captureMode,
-  loadConfig, saveConfig, toPublicConfig, createConfigManager
+  loadConfig, saveConfig, toPublicConfig, toAdminSettings, createConfigManager
 };

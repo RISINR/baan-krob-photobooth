@@ -28,6 +28,7 @@ const LAYOUTS = {
 
 const FILTERS = {
   natural: { id: 'natural', name: 'ธรรมชาติ (Natural)', cssFilter: 'brightness(1.03) saturate(1.06)' },
+  'soft-glow': { id: 'soft-glow', name: 'เกาหลีละมุน (Soft Glow)', cssFilter: 'brightness(1.09) contrast(0.94) saturate(1.06)' },
   'zine-bw': { id: 'zine-bw', name: 'ขาวดำ Zine', cssFilter: 'grayscale(1) contrast(1.45) brightness(0.96)' },
   vintage: { id: 'vintage', name: 'ฟิล์มวินเทจ', cssFilter: 'sepia(0.32) contrast(1.06) brightness(1.03) saturate(0.82)' }
 };

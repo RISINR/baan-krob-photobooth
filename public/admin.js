@@ -9,10 +9,10 @@
   const JOB_TYPES = { session: 'ถ่ายปกติ', reprint: 'พิมพ์ซ้ำ', calibration: 'ทดสอบ A6' };
   const JOB_STATUS = { sent: ['สำเร็จ', 'p-ok'], mock: ['ทดสอบ', 'p-warn'], failed: ['ล้มเหลว', 'p-err'] };
   const LAYOUTS = { '4-grid': '4 ช่อง A6', 'dual-strip': 'สตริปคู่ 2x6' };
-  const FILTERS = { natural: 'ธรรมชาติ', 'zine-bw': 'ขาวดำ Zine', vintage: 'ฟิล์มวินเทจ' };
-  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'hostIp', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'defaultFilter'];
+  const FILTERS = { natural: 'ธรรมชาติ', 'soft-glow': 'เกาหลีละมุน', 'zine-bw': 'ขาวดำ Zine', vintage: 'ฟิล์มวินเทจ' };
+  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'defaultFilter'];
   const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'filterBrightness', 'filterContrast', 'filterSaturation'];
-  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled'];
+  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
@@ -41,7 +41,7 @@
     const res = await fetch(url, { ...opts, headers });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && !url.includes('/api/admin/login') && !url.includes('/api/admin/pin')) {
-      logout('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      logout(opts.silentAuth ? '' : 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
       throw new Error(data.error || 'กรุณาเข้าสู่ระบบผู้ดูแล');
     }
     if (!res.ok || data.ok === false) throw new Error(data.error || `เกิดข้อผิดพลาด (${res.status})`);
@@ -214,7 +214,7 @@
     if (msg) { $('login-error').textContent = msg; $('login-error').classList.remove('hidden'); }
   }
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
-  function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); }
+  function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
 
   async function saveSettings(patch, okMsg) {
     try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
@@ -307,17 +307,21 @@
     });
     $('frame-file').addEventListener('change', () => {
       if (S.previewUrl) { URL.revokeObjectURL(S.previewUrl); S.previewUrl = null; }
-      const f = $('frame-file').files?.[0]; if (!f) { $('frame-preview-box').classList.add('hidden'); return; }
+      const f = $('frame-file').files?.[0];
+      $('frame-file-name').textContent = f ? f.name : 'ยังไม่ได้เลือกไฟล์';
+      if (!f) { $('frame-preview-box').classList.add('hidden'); return; }
       S.previewUrl = URL.createObjectURL(f); $('frame-preview-img').src = S.previewUrl; $('frame-preview-box').classList.remove('hidden');
     });
     $('frame-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault(); const fd = new FormData();
+      ev.preventDefault();
+      if (!$('frame-file').files?.[0]) return toast('กรุณาเลือกไฟล์กรอบรูป PNG', 'err');
+      const fd = new FormData();
       fd.append('name', $('frame-name').value.trim()); fd.append('layout', document.querySelector('input[name="layout"]:checked').value); fd.append('file', $('frame-file').files[0]);
       $('frame-upload-btn').disabled = true; $('frame-warning').classList.add('hidden');
       try {
         const r = await api('/api/admin/frames', { method: 'POST', body: fd });
         if (r.warning) { $('frame-warning').textContent = `⚠ ${r.warning}`; $('frame-warning').classList.remove('hidden'); }
-        $('frame-form').reset(); $('frame-preview-box').classList.add('hidden'); await refreshFrames(); toast('อัปโหลดกรอบรูปแล้ว', 'ok');
+        $('frame-form').reset(); $('frame-file-name').textContent = 'ยังไม่ได้เลือกไฟล์'; $('frame-preview-box').classList.add('hidden'); await refreshFrames(); toast('อัปโหลดกรอบรูปแล้ว', 'ok');
       } catch (e) { toast(e.message, 'err'); } finally { $('frame-upload-btn').disabled = false; }
     });
     $('frames-list').addEventListener('click', async (ev) => {
@@ -339,12 +343,12 @@
       $('sm-photo').src = s.photoUrl || ''; $('sm-dl-photo').href = `/api/sessions/${encodeURIComponent(s.id)}/download/photo`;
       $('sm-gif-fig').classList.toggle('hidden', !s.gifUrl); $('sm-dl-gif').classList.toggle('hidden', !s.gifUrl);
       if (s.gifUrl) { $('sm-gif').src = s.gifUrl; $('sm-dl-gif').href = `/api/sessions/${encodeURIComponent(s.id)}/download/gif`; }
-      $('session-modal').classList.remove('hidden');
+      $('session-modal').classList.remove('hidden'); document.body.classList.add('modal-open');
     });
-    document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => $(n.dataset.close).classList.add('hidden')));
-    $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; $('confirm-modal').classList.add('hidden'); if (cb) await cb(); });
+    document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => { $(n.dataset.close).classList.add('hidden'); document.body.classList.remove('modal-open'); }));
+    $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; $('confirm-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); if (cb) await cb(); });
   }
 
   bindEvents();
-  if (S.token) api('/api/admin/verify').then(enterApp).catch(() => logout(''));
+  if (S.token) api('/api/admin/verify', { silentAuth: true }).then(enterApp).catch(() => logout(''));
 })();

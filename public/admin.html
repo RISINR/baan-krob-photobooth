@@ -41,7 +41,7 @@
     </div>
   </div>
 
-  <main id="login-screen" class="login-wrap">
+  <div id="login-screen" class="login-wrap">
     <section class="panel login-card">
       <svg class="admin-emblem" viewBox="0 0 44 36" width="44" height="36" aria-hidden="true">
         <rect x="14" y="2" width="16" height="6" rx="3" fill="var(--butter)" />
@@ -69,15 +69,15 @@
         <button type="submit" id="login-btn" class="btn btn-primary btn-full">เข้าสู่ระบบควบคุม</button>
       </form>
     </section>
-  </main>
+  </div>
 
   <div id="admin-app" class="hidden">
     <header class="topbar">
       <div class="topbar-row">
-        <div><strong id="shop-title">บ้านกรอบ อาร์ต แอนด์ เฟรม</strong><span id="event-sub" class="muted sm"> • แผงควบคุม</span></div>
+        <div class="brand-line"><strong id="shop-title">บ้านกรอบ อาร์ต แอนด์ เฟรม</strong><span id="event-sub" class="muted sm"> • แผงควบคุม</span></div>
         <div class="row-gap">
           <button type="button" id="lan-btn" class="btn btn-sm" title="คัดลอกลิงก์ LAN"><span id="lan-text">LAN</span></button>
-          <button type="button" id="logout-btn" class="btn btn-sm">ออกจากระบบ</button>
+          <button type="button" id="logout-btn" class="btn btn-sm">ออก</button>
         </div>
       </div>
       <div class="status-row">
@@ -148,7 +148,11 @@
               <label class="rad-pill"><input type="radio" name="layout" value="4-grid" checked /> 4 ช่อง A6</label>
               <label class="rad-pill"><input type="radio" name="layout" value="dual-strip" /> สตริปคู่ 2x6</label>
             </div>
-            <input id="frame-file" type="file" accept="image/png,.png" class="inp" required />
+            <label class="btn btn-full" style="justify-content:space-between">
+              <span>เลือกไฟล์กรอบรูป PNG...</span>
+              <span id="frame-file-name" class="muted sm">ยังไม่ได้เลือกไฟล์</span>
+              <input id="frame-file" type="file" accept="image/png,.png" class="hidden" />
+            </label>
             <div id="frame-preview-box" class="checkerboard preview-box hidden"><img id="frame-preview-img" alt="ตัวอย่างกรอบ" /></div>
             <button type="submit" id="frame-upload-btn" class="btn btn-primary btn-full">อัปโหลดกรอบรูป</button>
           </form>
@@ -190,7 +194,7 @@
             <div><label class="lbl" for="s-cameraQuality">ความละเอียดกล้อง</label><select id="s-cameraQuality" class="inp"><option value="sd">ประหยัด (960×540)</option><option value="hd">มาตรฐาน HD (1280×720)</option><option value="fhd">คมชัด Full HD (1920×1080)</option></select></div>
             <div><label class="lbl" for="s-countdownSeconds">นับถอยหลัง (2–5 วิ)</label><input id="s-countdownSeconds" class="inp" type="number" min="2" max="5" /></div>
             <div><label class="lbl" for="s-shotDelayMs">เวลาพักระหว่างช็อต (300–2500 ms)</label><input id="s-shotDelayMs" class="inp" type="number" min="300" max="2500" step="50" /></div>
-            <div><label class="lbl" for="s-defaultFilter">ฟิลเตอร์เริ่มต้น</label><select id="s-defaultFilter" class="inp"><option value="natural">ธรรมชาติ</option><option value="zine-bw">ขาวดำ Zine</option><option value="vintage">ฟิล์มวินเทจ</option></select></div>
+            <div><label class="lbl" for="s-defaultFilter">ฟิลเตอร์เริ่มต้น</label><select id="s-defaultFilter" class="inp"><option value="natural">ธรรมชาติ</option><option value="soft-glow">เกาหลีละมุน (Soft Glow)</option><option value="zine-bw">ขาวดำ Zine</option><option value="vintage">ฟิล์มวินเทจ</option></select></div>
           </div>
           <div class="grid-2 mt-sm">
             <label class="chk-pill"><input id="s-cameraMirror" type="checkbox" checked /> กลับด้านกล้องแบบกระจก</label>
@@ -209,6 +213,7 @@
           <h2>3. ผลลัพธ์ GIF &amp; เวลาล็อก</h2>
           <div class="grid-2">
             <label class="chk-pill"><input id="s-gifEnabled" type="checkbox" checked /> สร้างไฟล์เคลื่อนไหว GIF</label>
+            <label class="chk-pill"><input id="s-stampDate" type="checkbox" checked /> ประทับวันที่บนภาพพิมพ์</label>
             <div><label class="lbl" for="s-defaultCopies">จำนวนพิมพ์เริ่มต้น</label><select id="s-defaultCopies" class="inp"><option value="1">1 ใบ</option><option value="2">2 ใบ</option><option value="0">ไฟล์ดิจิทัลเท่านั้น</option></select></div>
             <div><label class="lbl" for="s-gifDelayMs">ความเร็ว GIF ต่อเฟรม (200–1500 ms)</label><input id="s-gifDelayMs" class="inp" type="number" min="200" max="1500" step="50" /></div>
             <div><label class="lbl" for="s-gifWidth">ความกว้างไฟล์ GIF</label><select id="s-gifWidth" class="inp"><option value="320">เล็กเบา 320px</option><option value="400">มาตรฐาน 400px</option><option value="540">คมชัด 540px</option></select></div>
@@ -218,12 +223,13 @@
         </div>
 
         <div class="panel">
-          <h2>4. เครือข่าย &amp; บันทึกการตั้งค่า</h2>
+          <h2>4. เครือข่าย &amp; QR ต่อ Wi-Fi ร้าน</h2>
           <div class="grid-2">
+            <div><label class="lbl" for="s-wifiSsid">ชื่อ Wi-Fi ร้าน (สร้าง QR ต่อ Wi-Fi อัตโนมัติ)</label><input id="s-wifiSsid" class="inp" type="text" placeholder="เช่น BaanKrob_5G (เว้นว่าง=ไม่แสดง)" maxlength="64" /></div>
+            <div><label class="lbl" for="s-wifiPassword">รหัสผ่าน Wi-Fi ร้าน</label><input id="s-wifiPassword" class="inp" type="text" placeholder="เว้นว่างถ้า Wi-Fi ไม่ใส่รหัส" maxlength="64" /></div>
             <div><label class="lbl" for="s-hostIp">กำหนด IP LAN เอง (เว้นว่าง=อัตโนมัติ)</label><input id="s-hostIp" class="inp" type="text" placeholder="เช่น 192.168.1.50" /></div>
             <div><label class="lbl" for="s-port">พอร์ตเซิร์ฟเวอร์ (มีผลเมื่อรีสตาร์ท)</label><input id="s-port" class="inp" type="number" min="1024" max="65535" /></div>
           </div>
-          <button type="button" id="save-all-settings-btn" class="btn btn-primary btn-unlock mt-sm">บันทึกการตั้งค่าทั้งหมด</button>
           <div class="seg-3 mt-sm">
             <a id="export-cfg-btn" class="btn btn-sm" href="#" download="baan-krob-config.json">Export JSON</a>
             <label class="btn btn-sm" style="margin:0">Import JSON<input id="import-cfg-file" type="file" accept="application/json,.json" class="hidden" /></label>
@@ -249,6 +255,9 @@
             <button type="button" class="btn btn-sm" data-clean-days="30">เก่ากว่า 30 วัน</button>
             <button type="button" class="btn btn-sm btn-danger" data-clean-days="0">ล้างรูปทั้งหมด</button>
           </div>
+        </div>
+        <div class="sticky-save-bar">
+          <button type="button" id="save-all-settings-btn" class="btn btn-primary btn-unlock" style="margin:0">บันทึกการตั้งค่าทั้งหมด</button>
         </div>
       </section>
     </main>
