@@ -1,0 +1,13 @@
+{
+  "port": 3000,
+  "hostIp": "",
+  "adminPin": "1234",
+  "autoLockSeconds": 45,
+  "idleTimeoutSeconds": 180,
+  "printMode": "mock",
+  "printerName": "",
+  "theme": "darkroom",
+  "captureMode": "6-pick-4",
+  "shopName": "บ้านกรอบ อาร์ต แอนด์ เฟรม",
+  "eventName": "February Street Art Event"
+}

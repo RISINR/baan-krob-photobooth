@@ -1,0 +1,65 @@
+(function () {
+  'use strict';
+  const I18n = window.BoothI18n;
+  const $ = (id) => document.getElementById(id);
+  let currentSession = null;
+
+  function applyLang() {
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
+    const info = I18n.getLangInfo();
+    $('dl-lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
+    $('dl-lang-code').textContent = info.short;
+    if (currentSession) renderRawLinks(currentSession);
+  }
+  function renderRawLinks(s) {
+    const grid = $('dl-raw-grid'), id = encodeURIComponent(s.id), urls = Array.isArray(s.rawUrls) ? s.rawUrls : [];
+    grid.innerHTML = '';
+    for (let i = 1; i <= 4; i++) {
+      const box = document.createElement('div');
+      box.className = 'dl-raw-item';
+      box.innerHTML = '<img alt="Shot ' + i + '"><a class="btn" download></a>';
+      box.querySelector('img').src = urls[i - 1] || ('/api/sessions/' + id + '/download/raw' + i);
+      const a = box.querySelector('a');
+      a.href = '/api/sessions/' + id + '/download/raw' + i;
+      a.textContent = I18n.t('dlRawBtn', { n: i });
+      grid.appendChild(box);
+    }
+  }
+  async function init() {
+    I18n.LANGS.forEach((l) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn';
+      b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span>';
+      b.onclick = () => { I18n.setLang(l.code); applyLang(); $('dl-lang-modal').classList.add('hidden'); };
+      $('dl-lang-grid').appendChild(b);
+    });
+    $('dl-lang-btn').onclick = () => $('dl-lang-modal').classList.remove('hidden');
+    $('dl-lang-modal').onclick = (e) => { if (e.target === $('dl-lang-modal')) $('dl-lang-modal').classList.add('hidden'); };
+    applyLang();
+    fetch('/api/state').then((r) => r.json()).then((st) => {
+      if (st && st.theme) document.documentElement.dataset.theme = st.theme;
+    }).catch(() => {});
+    const m = location.pathname.match(/\/download\/([^/?#]+)/);
+    const sid = (m && decodeURIComponent(m[1])) || new URLSearchParams(location.search).get('id') || '';
+    if (!sid) { $('dl-loading').classList.add('hidden'); $('dl-error').classList.remove('hidden'); return; }
+    try {
+      const res = await fetch('/api/sessions/' + encodeURIComponent(sid) + '/public', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || '');
+      const s = data.session || data;
+      if (!s || !s.id) throw new Error('');
+      currentSession = s;
+      if (s.shopName) $('dl-shop').textContent = s.shopName;
+      $('dl-frame').textContent = s.frameName || 'Photo Booth';
+      $('dl-time').textContent = s.createdAt ? new Date(s.createdAt).toLocaleString() : '';
+      const id = encodeURIComponent(s.id);
+      $('dl-photo-img').src = s.photoUrl || ('/api/sessions/' + id + '/download/photo');
+      $('dl-gif-img').src = s.gifUrl || ('/api/sessions/' + id + '/download/gif');
+      $('dl-photo-btn').href = '/api/sessions/' + id + '/download/photo';
+      $('dl-gif-btn').href = '/api/sessions/' + id + '/download/gif';
+      renderRawLinks(s);
+      $('dl-loading').classList.add('hidden'); $('dl-content').classList.remove('hidden');
+    } catch (_e) { $('dl-loading').classList.add('hidden'); $('dl-error').classList.remove('hidden'); }
+  }
+  init();
+})();

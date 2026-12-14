@@ -1,0 +1,117 @@
+const crypto = require('crypto');
+
+const STATES = { STANDBY: 'STANDBY', UNLOCKED: 'UNLOCKED', CAPTURING: 'CAPTURING', PROCESSING: 'PROCESSING', RESULT: 'RESULT' };
+const stateErr = (message, statusCode = 409) => Object.assign(new Error(message), { statusCode });
+
+function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
+  let state = STATES.STANDBY, activeSession = null, lastCompletedSession = null;
+  let autoLockTimer = null, autoLockEndsAt = null, idleTimer = null, idleSec = 180;
+
+  const clearIdle = () => { if (idleTimer) clearTimeout(idleTimer); idleTimer = null; };
+  const clearTimers = () => { if (autoLockTimer) clearTimeout(autoLockTimer); autoLockTimer = autoLockEndsAt = null; clearIdle(); };
+
+  function startIdleTimer(seconds = idleSec) {
+    clearIdle();
+    idleSec = Number(seconds) > 0 ? Number(seconds) : 180;
+    const ms = Math.max(0, idleSec * 1000);
+    if (ms <= 0) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (state === STATES.UNLOCKED || state === STATES.CAPTURING) {
+        state = STATES.STANDBY;
+        activeSession = null;
+        if (typeof onIdleTimeout === 'function') try { onIdleTimeout(getSnapshot()); } catch (_) {}
+      }
+    }, ms);
+    if (typeof idleTimer.unref === 'function') idleTimer.unref();
+  }
+
+  const remainingSeconds = () => (state === STATES.RESULT && autoLockEndsAt ? Math.max(0, Math.ceil((autoLockEndsAt - Date.now()) / 1000)) : 0);
+  const getSnapshot = () => ({
+    state,
+    activeSession: activeSession ? { ...activeSession } : null,
+    lastCompletedSession: lastCompletedSession ? { ...lastCompletedSession } : null,
+    remainingSeconds: remainingSeconds()
+  });
+
+  function requireActive(sessionId, allowed, msg) {
+    if (!allowed.includes(state)) throw stateErr(msg, 409);
+    if (!activeSession || activeSession.id !== sessionId) throw stateErr('รหัสรอบถ่ายไม่ตรงกับรอบที่เปิดอยู่', 403);
+  }
+
+  return {
+    STATES, getState: () => state, getSnapshot, remainingSeconds, dispose: clearTimers,
+    setLastCompletedSession: (s) => { lastCompletedSession = s ? { ...s } : null; },
+    unlock({ copies = 1, idleTimeoutSeconds = 180 } = {}) {
+      if (state !== STATES.STANDBY) throw stateErr(`ไม่สามารถปลดล็อกได้ในสถานะ ${state}`, 409);
+      const parsed = Number(copies);
+      if (![0, 1, 2].includes(parsed)) throw stateErr('จำนวนใบพิมพ์ต้องเป็น 0, 1 หรือ 2 เท่านั้น', 400);
+      clearTimers();
+      state = STATES.UNLOCKED;
+      activeSession = { id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, copies: parsed, createdAt: new Date().toISOString(), status: STATES.UNLOCKED };
+      startIdleTimer(idleTimeoutSeconds);
+      return { ...activeSession };
+    },
+    touch(sessionId) {
+      requireActive(sessionId, [STATES.UNLOCKED, STATES.CAPTURING], `ไม่สามารถต่อเวลาได้ในสถานะ ${state}`);
+      startIdleTimer(idleSec);
+      return { ok: true, state, session: { ...activeSession } };
+    },
+    startCapturing(sessionId) {
+      requireActive(sessionId, [STATES.UNLOCKED], `ไม่สามารถเริ่มถ่ายได้ในสถานะ ${state}`);
+      state = STATES.CAPTURING;
+      activeSession = { ...activeSession, status: STATES.CAPTURING };
+      startIdleTimer(idleSec);
+      return { ...activeSession };
+    },
+    startProcessing(sessionId) {
+      requireActive(sessionId, [STATES.UNLOCKED, STATES.CAPTURING], `ไม่สามารถประมวลผลได้ในสถานะ ${state}`);
+      clearIdle();
+      state = STATES.PROCESSING;
+      activeSession = { ...activeSession, status: STATES.PROCESSING };
+      return { ...activeSession };
+    },
+    abortProcessing(sessionId) {
+      requireActive(sessionId, [STATES.PROCESSING], `ไม่สามารถยกเลิกการประมวลผลได้ในสถานะ ${state}`);
+      state = STATES.UNLOCKED;
+      activeSession = { ...activeSession, status: STATES.UNLOCKED };
+      startIdleTimer(idleSec);
+      return { ...activeSession };
+    },
+    finishResult(sessionId, autoLockSeconds = 45, completedSession = null) {
+      requireActive(sessionId, [STATES.PROCESSING], `ไม่สามารถแสดงผลลัพธ์ได้ในสถานะ ${state}`);
+      clearTimers();
+      state = STATES.RESULT;
+      lastCompletedSession = completedSession ? { ...completedSession } : { ...activeSession, status: STATES.RESULT };
+      activeSession = null;
+      const ms = Math.max(0, Number(autoLockSeconds) * 1000);
+      if (ms > 0) {
+        autoLockEndsAt = Date.now() + ms;
+        autoLockTimer = setTimeout(() => {
+          autoLockTimer = autoLockEndsAt = null;
+          if (state === STATES.RESULT) {
+            state = STATES.STANDBY;
+            if (typeof onAutoLock === 'function') try { onAutoLock(getSnapshot()); } catch (_) {}
+          }
+        }, ms);
+        if (typeof autoLockTimer.unref === 'function') autoLockTimer.unref();
+      }
+      return { state, session: { ...lastCompletedSession }, remainingSeconds: remainingSeconds() };
+    },
+    completeToStandby(sessionId) {
+      if (state !== STATES.RESULT) throw stateErr(`ไม่สามารถกลับสู่หน้าพร้อมถ่ายได้ในสถานะ ${state}`, 409);
+      if (sessionId && lastCompletedSession && lastCompletedSession.id !== sessionId) throw stateErr('รหัสรอบถ่ายไม่ตรงกับรอบล่าสุด', 403);
+      clearTimers();
+      state = STATES.STANDBY;
+      return getSnapshot();
+    },
+    forceReset() {
+      clearTimers();
+      state = STATES.STANDBY;
+      activeSession = null;
+      return getSnapshot();
+    }
+  };
+}
+
+module.exports = { STATES, createStateMachine };

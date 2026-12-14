@@ -1,0 +1,9 @@
+node_modules/
+data/sessions/
+data/db.json
+data/db.corrupt.*.json
+data/mock-print-log.json
+data/calibration-test.png
+config.corrupt.*.json
+*.tmp
+.DS_Store

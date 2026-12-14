@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="darkroom">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>แผงควบคุมพนักงาน • บ้านกรอบ อาร์ต แอนด์ เฟรม</title>
+  <link rel="stylesheet" href="/base.css" />
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <div id="toast-box" class="toast-box" aria-live="polite"></div>
+
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="confirm-modal"></div>
+    <div class="modal-card modal-sm">
+      <h3 id="confirm-title" class="m-title">ยืนยัน</h3>
+      <p id="confirm-msg" class="m-msg"></p>
+      <div class="row-end">
+        <button type="button" class="btn" data-close="confirm-modal">ยกเลิก</button>
+        <button type="button" id="confirm-ok" class="btn btn-danger">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="session-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="session-modal"></div>
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div><h3 id="sm-title" class="m-title">รายละเอียดรอบถ่าย</h3><p id="sm-meta" class="muted sm"></p></div>
+        <button type="button" class="btn btn-sm" data-close="session-modal">ปิด</button>
+      </div>
+      <div class="sm-grid">
+        <figure class="sm-fig"><figcaption>ภาพ A6</figcaption><img id="sm-photo" alt="A6" /></figure>
+        <figure class="sm-fig"><figcaption>ภาพ GIF</figcaption><img id="sm-gif" alt="GIF" /></figure>
+      </div>
+      <div class="sm-foot">
+        <a id="sm-dl-photo" class="btn" href="#" download>โหลด A6</a>
+        <a id="sm-dl-gif" class="btn" href="#" download>โหลด GIF</a>
+        <button type="button" id="sm-reprint" class="btn btn-primary">พิมพ์ซ้ำ 1 ใบ</button>
+      </div>
+    </div>
+  </div>
+
+  <main id="login-screen" class="login-wrap">
+    <section class="panel login-card">
+      <p class="pill">BAAN KROB • ADMIN</p>
+      <h1 class="brand-h1">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
+      <p class="muted sm">กรอกรหัส PIN เพื่อปลดล็อกแผงควบคุม</p>
+      <form id="login-form" autocomplete="off">
+        <input id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="••••" aria-label="รหัส PIN" required />
+        <div id="login-error" class="alert alert-err hidden" role="alert"></div>
+        <div class="keypad">
+          <button type="button" class="key-btn" data-key="1">1</button><button type="button" class="key-btn" data-key="2">2</button><button type="button" class="key-btn" data-key="3">3</button>
+          <button type="button" class="key-btn" data-key="4">4</button><button type="button" class="key-btn" data-key="5">5</button><button type="button" class="key-btn" data-key="6">6</button>
+          <button type="button" class="key-btn" data-key="7">7</button><button type="button" class="key-btn" data-key="8">8</button><button type="button" class="key-btn" data-key="9">9</button>
+          <button type="button" class="key-btn key-muted" data-key="clear">ล้าง</button><button type="button" class="key-btn" data-key="0">0</button><button type="button" class="key-btn key-muted" data-key="back">⌫</button>
+        </div>
+        <button type="submit" id="login-btn" class="btn btn-primary btn-full">เข้าสู่ระบบควบคุม</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="admin-app" class="hidden">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div><strong id="shop-title">บ้านกรอบ อาร์ต แอนด์ เฟรม</strong><span id="event-sub" class="muted sm"> • แผงควบคุม</span></div>
+        <div class="row-gap">
+          <button type="button" id="lan-btn" class="btn btn-sm" title="คัดลอกลิงก์ LAN"><span id="lan-text">LAN</span></button>
+          <button type="button" id="logout-btn" class="btn btn-sm">ออกจากระบบ</button>
+        </div>
+      </div>
+      <div class="status-row">
+        <span id="state-pill" class="pill"><i class="dot"></i><span id="state-text">กำลังเชื่อม...</span></span>
+        <span id="kiosk-pill" class="pill"><i class="dot"></i><span id="kiosk-text">ยังไม่พบหน้าจอตู้</span></span>
+        <span id="ws-pill" class="pill"><i class="dot"></i><span id="ws-text">WS: กำลังเชื่อม</span></span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="control">ควบคุมตู้</button>
+        <button type="button" class="tab-btn" data-tab="printer">เครื่องพิมพ์</button>
+        <button type="button" class="tab-btn" data-tab="frames">กรอบรูป</button>
+        <button type="button" class="tab-btn" data-tab="gallery">แกลเลอรี</button>
+      </nav>
+    </header>
+
+    <main class="container">
+      <section id="tab-control" class="tab-pane">
+        <div class="panel">
+          <div class="p-head"><h2>ควบคุมรอบถ่ายภาพ</h2><span id="active-badge" class="pill hidden"></span></div>
+          <label class="lbl">จำนวนรูปที่ต้องการพิมพ์</label>
+          <div class="seg-3">
+            <button type="button" class="seg-btn active" data-copies="1">1 ใบ</button>
+            <button type="button" class="seg-btn" data-copies="2">2 ใบ</button>
+            <button type="button" class="seg-btn" data-copies="0">ไฟล์ดิจิทัลเท่านั้น</button>
+          </div>
+          <button type="button" id="unlock-btn" class="btn btn-primary btn-unlock">ปลดล็อกตู้ 1 รอบ</button>
+          <p id="unlock-hint" class="muted sm center">พร้อมปลดล็อกสำหรับรอบถัดไป</p>
+          <div class="grid-2 mt-sm">
+            <button type="button" id="reprint-latest-btn" class="btn">ปริ้นท์ซ้ำใบล่าสุด</button>
+            <button type="button" id="reset-btn" class="btn btn-danger">รีเซ็ตหน้าจอตู้</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>ตั้งค่าหน้าจอตู้แบบเรียลไทม์</h2>
+          <div class="grid-2">
+            <div><label class="lbl" for="set-theme">ธีมหน้าจอตู้</label><select id="set-theme" class="inp"><option value="darkroom">Studio Darkroom</option><option value="gallery">Gallery Minimal</option><option value="zine">Street Zine</option></select></div>
+            <div><label class="lbl" for="set-capture-mode">โหมดถ่ายภาพ</label><select id="set-capture-mode" class="inp"><option value="6-pick-4">ถ่าย 6 ช็อต เลือก 4</option><option value="4-direct">ถ่าย 4 ช็อตตรง</option></select></div>
+            <div><label class="lbl" for="set-autolock">นับถอยหลังหน้าผลลัพธ์ (15–120 วิ)</label><input id="set-autolock" type="number" class="inp" min="15" max="120" value="45" /></div>
+            <div><label class="lbl" for="set-idle">หมดอายุรอบอัตโนมัติ (30–1800 วิ)</label><input id="set-idle" type="number" class="inp" min="30" max="1800" value="180" /></div>
+          </div>
+          <button type="button" id="save-settings-btn" class="btn btn-primary btn-full mt-sm">บันทึกการตั้งค่า</button>
+        </div>
+      </section>
+
+      <section id="tab-printer" class="tab-pane hidden">
+        <div class="panel">
+          <h2>จัดการเครื่องพิมพ์ A6</h2>
+          <label class="lbl">โหมดการพิมพ์</label>
+          <div class="seg-2 mb-sm">
+            <button type="button" id="mode-mock" class="seg-btn">ทดสอบ (Dry-Run)</button>
+            <button type="button" id="mode-live" class="seg-btn">พิมพ์จริง (Live)</button>
+          </div>
+          <label class="lbl" for="printer-select">เลือกเครื่องพิมพ์ในระบบ</label>
+          <div class="row-gap mb-sm">
+            <select id="printer-select" class="inp"></select>
+            <button type="button" id="refresh-printers-btn" class="btn">รีเฟรชรายชื่อ</button>
+          </div>
+          <div class="grid-2">
+            <button type="button" id="save-printer-btn" class="btn btn-primary">บันทึกเครื่องพิมพ์</button>
+            <button type="button" id="cal-print-btn" class="btn">ทดสอบพิมพ์ A6 (Calibration)</button>
+          </div>
+          <div id="cal-result" class="alert hidden mt-sm"></div>
+        </div>
+        <div class="panel">
+          <div class="p-head"><h2>ประวัติการพิมพ์</h2><button type="button" id="refresh-jobs-btn" class="btn btn-sm">รีเฟรช</button></div>
+          <div id="jobs-list" class="stack"></div>
+        </div>
+      </section>
+
+      <section id="tab-frames" class="tab-pane hidden">
+        <div class="panel">
+          <h2>อัปโหลดกรอบรูป PNG (1240 × 1748)</h2>
+          <div id="frame-warning" class="alert alert-warn hidden"></div>
+          <form id="frame-form" class="stack-sm">
+            <input id="frame-name" type="text" class="inp" placeholder="ชื่อกรอบรูป (ภาษาไทย)" maxlength="80" required />
+            <div class="seg-2">
+              <label class="rad-pill"><input type="radio" name="layout" value="4-grid" checked /> 4 ช่อง A6</label>
+              <label class="rad-pill"><input type="radio" name="layout" value="dual-strip" /> สตริปคู่ 2x6</label>
+            </div>
+            <input id="frame-file" type="file" accept="image/png,.png" class="inp" required />
+            <div id="frame-preview-box" class="checkerboard preview-box hidden"><img id="frame-preview-img" alt="ตัวอย่างกรอบ" /></div>
+            <button type="submit" id="frame-upload-btn" class="btn btn-primary btn-full">อัปโหลดกรอบรูป</button>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="p-head"><h2>รายการกรอบรูป</h2><span id="frames-count" class="pill">0</span></div>
+          <div id="frames-list" class="stack"></div>
+        </div>
+      </section>
+
+      <section id="tab-gallery" class="tab-pane hidden">
+        <div class="grid-2">
+          <div class="panel stat-box"><span class="muted sm">รอบถ่ายวันนี้</span><strong id="st-today-s">0</strong><span id="st-total-s" class="muted sm">ทั้งหมด 0</span></div>
+          <div class="panel stat-box"><span class="muted sm">จำนวนพิมพ์วันนี้</span><strong id="st-today-p">0</strong><span id="st-total-p" class="muted sm">ทั้งหมด 0</span></div>
+        </div>
+        <div class="panel">
+          <div class="p-head"><h2>แกลเลอรีล่าสุด</h2><span id="gallery-count" class="pill">0</span></div>
+          <div id="gallery-grid" class="gallery-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/admin.js"></script>
+</body>
+</html>

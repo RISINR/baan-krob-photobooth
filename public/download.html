@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="darkroom">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>รับไฟล์รูปภาพ • บ้านกรอบ อาร์ต แอนด์ เฟรม</title>
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/download.css">
+</head>
+<body>
+  <div class="dl-wrap">
+    <header class="dl-head">
+      <div class="dl-head-top">
+        <h1 id="dl-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
+        <button type="button" class="btn dl-lang-btn" id="dl-lang-btn">
+          <span id="dl-lang-flag"></span>
+          <span id="dl-lang-code">TH</span>
+        </button>
+      </div>
+      <p class="dl-sub" data-i18n="dlSub">บันทึกรูปภาพ A6, GIF และภาพต้นฉบับลงมือถือได้ทันที</p>
+    </header>
+
+    <section class="dl-card dl-center" id="dl-loading">
+      <div class="dl-spin"></div>
+      <p data-i18n="dlLoading">กำลังโหลดรูปภาพของคุณ...</p>
+    </section>
+
+    <section class="dl-card dl-center hidden" id="dl-error">
+      <h2 data-i18n="dlNotFound">ไม่พบรอบถ่ายรูปนี้</h2>
+      <p class="dl-sub" id="dl-err-msg" data-i18n="dlNotFoundSub">ลิงก์อาจไม่ถูกต้องหรือข้อมูลถูกลบแล้ว กรุณาติดต่อเคาน์เตอร์</p>
+    </section>
+
+    <main class="dl-content hidden" id="dl-content">
+      <div class="dl-meta">
+        <span class="pill" id="dl-frame"></span>
+        <span class="pill" id="dl-time"></span>
+      </div>
+
+      <section class="dl-card">
+        <div class="dl-media"><img id="dl-photo-img" alt="A6"></div>
+        <a class="btn btn-primary dl-full" id="dl-photo-btn" href="#" download data-i18n="dlPhotoBtn">บันทึกรูปภาพ (A6)</a>
+      </section>
+
+      <section class="dl-card">
+        <div class="dl-media"><img id="dl-gif-img" alt="GIF"></div>
+        <a class="btn dl-full" id="dl-gif-btn" href="#" download data-i18n="dlGifBtn">บันทึกภาพเคลื่อนไหว (GIF)</a>
+      </section>
+
+      <section class="dl-card">
+        <h2 class="dl-raw-title" data-i18n="dlRawTitle">ภาพต้นฉบับทั้ง 4 ช็อต</h2>
+        <div class="dl-raw-grid" id="dl-raw-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="dl-overlay hidden" id="dl-lang-modal">
+    <div class="dl-card dl-modal">
+      <h3 data-i18n="chooseLang">เลือกภาษา / Language</h3>
+      <div class="dl-lang-grid" id="dl-lang-grid"></div>
+    </div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/download.js"></script>
+</body>
+</html>

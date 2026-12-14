@@ -1,0 +1,394 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const express = require('express');
+const multer = require('multer');
+const QRCode = require('qrcode');
+const sharp = require('sharp');
+const { WebSocketServer, WebSocket } = require('ws');
+
+const { createConfigManager } = require('./config');
+const { LAYOUTS, FILTERS, getLayout, getFilter } = require('./layouts');
+const { createStorage } = require('./storage');
+const { createStateMachine } = require('./stateMachine');
+const defaultPrinter = require('./printer');
+const compositor = require('./compositor');
+
+const SAFE_RE = /^[a-zA-Z0-9._-]+$/;
+const isSafeSeg = (s) => typeof s === 'string' && s.length > 0 && SAFE_RE.test(s) && path.basename(s) === s;
+const fail = (res, code, error) => res.status(code).json({ ok: false, error });
+const sendErr = (res, err) => fail(res, err?.statusCode || 500, err?.message || 'เกิดข้อผิดพลาดภายในระบบ');
+const multerWrap = (mw) => (req, res, next) => mw(req, res, (err) => (err ? fail(res, 400, `อัปโหลดไฟล์ไม่สำเร็จ: ${err.message}`) : next()));
+const detectExt = (b, m = '') => (b?.[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) || m === 'image/png' ? '.png' : m === 'image/webp' ? '.webp' : '.jpg';
+
+function safePath(baseDir, ...segs) {
+  if (!segs.every(isSafeSeg)) return null;
+  const base = path.resolve(baseDir), target = path.resolve(base, ...segs);
+  return target.startsWith(base + path.sep) ? target : null;
+}
+
+function getLanIp(cfg) {
+  if (cfg?.hostIp?.trim()) return cfg.hostIp.trim();
+  const cands = [];
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' || a.internal || !a.address) continue;
+      const p = a.address.split('.').map(Number);
+      const prio = a.address.startsWith('192.168.') ? 1 : a.address.startsWith('10.') ? 2 : p[0] === 172 && p[1] >= 16 && p[1] <= 31 ? 3 : a.address.startsWith('169.254.') ? 99 : 10;
+      cands.push({ ip: a.address, prio });
+    }
+  }
+  cands.sort((a, b) => a.prio - b.prio);
+  return cands[0]?.ip || '127.0.0.1';
+}
+
+function createApp(options = {}) {
+  const projectRoot = options.projectRoot || path.resolve(__dirname, '..');
+  const publicDir = options.publicDir || path.join(projectRoot, 'public');
+  const starterFramesDir = options.starterFramesDir || path.join(projectRoot, 'data', 'frames');
+  const printer = options.printer || defaultPrinter;
+  const configManager = createConfigManager({ ...options, projectRoot });
+  const storage = createStorage({ dataDir: configManager.get().dataDir, starterFramesDir });
+  const validTokens = new Set(), failedLogins = new Map();
+
+  const verifyPin = (pin) => {
+    const exp = String(configManager.get().adminPin || ''), got = String(pin ?? '');
+    return Boolean(exp) && got.length === exp.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(exp));
+  };
+  const requireAdmin = (req, res, next) => {
+    const hdr = req.headers.authorization || '';
+    const token = hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : (req.query?.token || '');
+    return token && validTokens.has(token) ? next() : fail(res, 401, 'กรุณาเข้าสู่ระบบผู้ดูแล');
+  };
+
+  let server = null, wss = null;
+  const getPort = () => server?.address?.()?.port || configManager.get().port;
+  const getNet = () => {
+    const lanIp = getLanIp(configManager.get()), port = getPort(), lanUrl = `http://${lanIp}:${port}`;
+    return { lanIp, port, lanUrl, kioskUrl: lanUrl, adminUrl: `${lanUrl}/admin` };
+  };
+  const getKioskCount = () => (wss ? [...wss.clients].filter((c) => c.readyState === WebSocket.OPEN && c.role === 'kiosk').length : 0);
+  const broadcast = (type, payload) => {
+    if (!wss) return;
+    const msg = JSON.stringify({ type, payload });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  };
+  const getSettingsPayload = (cfg = configManager.get()) => ({
+    printMode: cfg.printMode, printerName: cfg.printerName, autoLockSeconds: cfg.autoLockSeconds,
+    idleTimeoutSeconds: cfg.idleTimeoutSeconds, theme: cfg.theme, captureMode: cfg.captureMode,
+    hostIp: cfg.hostIp, shopName: cfg.shopName, eventName: cfg.eventName
+  });
+  const getPublicStatePayload = () => ({ ...stateMachine.getSnapshot(), ...getSettingsPayload(), lanUrl: getNet().lanUrl, kioskCount: getKioskCount() });
+  const getDashboardPayload = () => {
+    const net = getNet(), stats = storage.getStats();
+    return {
+      today: stats.today, totals: stats.totals, sessions: storage.getSessions(),
+      network: { lanIp: net.lanIp, port: net.port, kioskUrl: net.kioskUrl, adminUrl: net.adminUrl },
+      settings: getSettingsPayload()
+    };
+  };
+  const syncState = () => broadcast('STATE_SYNC', getPublicStatePayload());
+  const syncDash = () => broadcast('DASHBOARD_UPDATED', getDashboardPayload());
+  const listFrames = (activeOnly) => { if (storage.getFrames().length === 0) storage.seedStarterFrames(); return storage.getFrames({ activeOnly }); };
+
+  const stateMachine = createStateMachine({ onAutoLock: syncState, onIdleTimeout: syncState });
+  const latest = storage.getLatestSession();
+  if (latest) stateMachine.setLastCompletedSession(latest);
+
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 4 } });
+  const uploadFrame = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
+
+  app.get('/', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
+  app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+  app.get('/download/:sessionId', (req, res) => res.sendFile(path.join(publicDir, 'download.html')));
+  const serveSafe = (dir, missingMsg, segs, res) => {
+    const fp = safePath(dir, ...segs);
+    if (!fp) return fail(res, 400, 'ชื่อไฟล์ไม่ถูกต้อง');
+    return fs.existsSync(fp) ? res.sendFile(fp) : fail(res, 404, missingMsg);
+  };
+  app.get('/media/frames/:filename', (req, res) => serveSafe(storage.framesDir, 'ไม่พบไฟล์กรอบรูป', [req.params.filename], res));
+  app.get('/media/sessions/:sessionId/:filename', (req, res) => serveSafe(storage.sessionsDir, 'ไม่พบไฟล์รูปภาพ', [req.params.sessionId, req.params.filename], res));
+  app.use(express.static(publicDir));
+
+  app.get('/api/health', (req, res) => {
+    const net = getNet();
+    res.json({ ok: true, state: stateMachine.getState(), lanIp: net.lanIp, port: net.port, printMode: configManager.get().printMode });
+  });
+  app.get('/api/state', (req, res) => res.json(getPublicStatePayload()));
+  app.get('/api/layouts', (req, res) => res.json({ layouts: LAYOUTS, filters: FILTERS }));
+  app.get('/api/frames', (req, res) => res.json({ frames: listFrames(req.query.active === 'true' || req.query.active === '1') }));
+  app.post('/api/sessions/:id/capturing', (req, res) => {
+    try { const session = stateMachine.startCapturing(req.params.id); syncState(); res.json({ ok: true, state: stateMachine.getState(), session }); }
+    catch (err) { sendErr(res, err); }
+  });
+  app.post('/api/sessions/:id/heartbeat', (req, res) => {
+    try { stateMachine.touch(req.params.id); res.json({ ok: true }); } catch (err) { sendErr(res, err); }
+  });
+
+  const ensureCanComplete = (req, res, next) => {
+    const snap = stateMachine.getSnapshot();
+    if (snap.state !== stateMachine.STATES.UNLOCKED && snap.state !== stateMachine.STATES.CAPTURING) {
+      return fail(res, 409, `ไม่สามารถบันทึกรอบถ่ายได้ในสถานะ ${snap.state}`);
+    }
+    return snap.activeSession?.id === req.params.id ? next() : fail(res, 403, 'รหัสรอบถ่ายไม่ตรงกับรอบที่เปิดอยู่');
+  };
+
+  async function executePrint({ filePath, copies, type, sessionId }) {
+    const cfg = configManager.get();
+    try {
+      const printResult = await printer.printImage({ filePath, copies, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
+      const job = storage.addPrintJob({ sessionId, type, filePath, copies, mode: cfg.printMode, printerName: cfg.printerName, status: cfg.printMode === 'mock' ? 'mock' : 'sent' });
+      return { ok: true, job, printResult };
+    } catch (err) {
+      const job = storage.addPrintJob({ sessionId, type, filePath, copies, mode: cfg.printMode, printerName: cfg.printerName, status: 'failed', error: err.message });
+      return { ok: false, error: err.message, job, printResult: { printed: false, failed: true, mode: cfg.printMode, copies, error: err.message } };
+    }
+  }
+
+  function recordSessionPrint(sessionId, copies) {
+    const updated = storage.incrementPrints(sessionId, copies);
+    if (updated && stateMachine.getSnapshot().lastCompletedSession?.id === sessionId) stateMachine.setLastCompletedSession(updated);
+    syncDash();
+    return updated;
+  }
+
+  app.post('/api/sessions/:id/complete', ensureCanComplete, multerWrap(uploadPhotos.array('photos', 4)), async (req, res) => {
+    const sessionId = req.params.id, files = Array.isArray(req.files) ? req.files : [];
+    if (files.length !== 4 || files.some((f) => !f.buffer?.length)) return fail(res, 400, 'กรุณาถ่ายภาพให้ครบ 4 ช็อต');
+    const frameId = req.body.frameId ? String(req.body.frameId).trim() : '';
+    let frame = frameId ? storage.getFrameById(frameId) : null;
+    if (frameId && !frame) return fail(res, 400, 'ไม่พบกรอบรูปที่เลือก');
+    const layoutId = (req.body.layout ? String(req.body.layout).trim() : '') || frame?.layout || '4-grid';
+    if (!getLayout(layoutId)) return fail(res, 400, 'รูปแบบเลย์เอาต์ไม่ถูกต้อง');
+    if (!frame) frame = storage.getFrames({ activeOnly: true }).find((f) => f.layout === layoutId) || null;
+    const filterId = getFilter(req.body.filter ? String(req.body.filter).trim() : 'natural').id;
+
+    let activeSession;
+    try { activeSession = stateMachine.startProcessing(sessionId); syncState(); } catch (err) { return sendErr(res, err); }
+    const cfg = configManager.get(), net = getNet(), sessionDir = safePath(storage.sessionsDir, sessionId);
+    if (!sessionDir) { stateMachine.abortProcessing(sessionId); return fail(res, 400, 'รหัสรอบถ่ายไม่ถูกต้อง'); }
+
+    const photoPath = path.join(sessionDir, 'photo.png'), gifPath = path.join(sessionDir, 'animation.gif'), thumbPath = path.join(sessionDir, 'thumb.jpg');
+    const rawFilenames = [], rawPaths = [];
+    try {
+      fs.mkdirSync(sessionDir, { recursive: true });
+      for (let i = 0; i < 4; i += 1) {
+        const rawName = `raw-${i + 1}${detectExt(files[i].buffer, files[i].mimetype)}`, rp = path.join(sessionDir, rawName);
+        fs.writeFileSync(rp, files[i].buffer);
+        rawFilenames.push(rawName); rawPaths.push(rp);
+      }
+      const fp = frame ? path.join(storage.framesDir, frame.filename) : null;
+      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
+      await compositor.generateGif({ photos: rawPaths, filterId, outputPath: gifPath, width: 400, height: 300, delayMs: 650 });
+      await compositor.generateThumbnail({ inputPath: photoPath, outputPath: thumbPath, width: 320 });
+    } catch (err) {
+      try { stateMachine.abortProcessing(sessionId); } catch (_) {}
+      syncState();
+      return fail(res, 500, `ประมวลผลรูปภาพไม่สำเร็จ: ${err.message}`);
+    }
+
+    const downloadUrl = `http://${net.lanIp}:${net.port}/download/${sessionId}`;
+    const qrDataUrl = await QRCode.toDataURL(downloadUrl, { margin: 2, width: 320 });
+    let finalPrint;
+    if (activeSession.copies > 0) {
+      const pr = await executePrint({ filePath: photoPath, copies: activeSession.copies, type: 'session', sessionId });
+      finalPrint = pr.ok ? pr.printResult : { ...pr.printResult, message: 'บันทึกภาพแล้ว แต่สั่งพิมพ์ไม่สำเร็จ' };
+    } else {
+      finalPrint = await printer.printImage({ filePath: photoPath, copies: 0, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
+    }
+
+    const sessionRecord = {
+      id: sessionId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
+      layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
+      copiesRequested: activeSession.copies, printCount: finalPrint.printed ? activeSession.copies : 0, printMode: cfg.printMode,
+      photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: `/media/sessions/${sessionId}/animation.gif`,
+      thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
+      rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl
+    };
+    storage.addSession(sessionRecord);
+    stateMachine.finishResult(sessionId, cfg.autoLockSeconds, sessionRecord);
+    syncState(); syncDash();
+    return res.json({ ok: true, session: sessionRecord, printResult: finalPrint, autoLockSeconds: cfg.autoLockSeconds });
+  });
+
+  app.post('/api/sessions/:id/finish', (req, res) => {
+    try { stateMachine.completeToStandby(req.params.id); syncState(); res.json({ ok: true, state: stateMachine.getState() }); }
+    catch (err) { sendErr(res, err); }
+  });
+  app.get('/api/sessions/:id/public', (req, res) => {
+    const s = storage.getSessionById(req.params.id);
+    if (!s) return fail(res, 404, 'ไม่พบข้อมูลรูปภาพของรอบนี้');
+    return res.json({
+      id: s.id, createdAt: s.createdAt, layout: s.layout, filter: s.filter, frameName: s.frameName,
+      photoUrl: s.photoUrl, gifUrl: s.gifUrl, rawUrls: s.rawUrls, qrDataUrl: s.qrDataUrl,
+      downloadUrl: s.downloadUrl, shopName: configManager.get().shopName
+    });
+  });
+  app.get('/api/sessions/:id/download/:type', (req, res) => {
+    if (!isSafeSeg(req.params.id)) return fail(res, 400, 'รหัสรอบถ่ายไม่ถูกต้อง');
+    const s = storage.getSessionById(req.params.id);
+    if (!s) return fail(res, 404, 'ไม่พบรอบถ่ายที่ต้องการดาวน์โหลด');
+    const t = req.params.type;
+    let target = null, dlName = null;
+    if (t === 'photo') { target = 'photo.png'; dlName = `baan-krob-${s.id}.png`; }
+    else if (t === 'gif') { target = 'animation.gif'; dlName = `baan-krob-${s.id}.gif`; }
+    else if (/^raw[1-4]$/.test(t)) {
+      const i = Number(t.slice(3)) - 1;
+      target = Array.isArray(s.rawFilenames) ? s.rawFilenames[i] : null;
+      if (target) dlName = `baan-krob-${s.id}-shot${i + 1}${path.extname(target) || '.jpg'}`;
+    } else return fail(res, 400, 'ประเภทไฟล์ไม่ถูกต้อง');
+    const fp = target ? safePath(storage.sessionsDir, s.id, target) : null;
+    return fp && fs.existsSync(fp) ? res.download(fp, dlName) : fail(res, 404, 'ไม่พบไฟล์สำหรับดาวน์โหลด');
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown', now = Date.now();
+    const recent = (failedLogins.get(ip) || []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= 10) { failedLogins.set(ip, recent); return fail(res, 429, 'ลองผิดเกินกำหนด กรุณารอ 1 นาที'); }
+    if (!verifyPin(req.body?.pin)) { recent.push(now); failedLogins.set(ip, recent); return fail(res, 401, 'รหัส PIN ไม่ถูกต้อง'); }
+    failedLogins.delete(ip);
+    const token = crypto.randomBytes(32).toString('hex');
+    validTokens.add(token);
+    return res.json({ ok: true, token });
+  });
+  app.get('/api/admin/verify', requireAdmin, (req, res) => res.json({ ok: true }));
+  app.post('/api/admin/unlock', requireAdmin, (req, res) => {
+    try {
+      const copies = req.body?.copies !== undefined ? Number(req.body.copies) : 1;
+      const session = stateMachine.unlock({ copies, idleTimeoutSeconds: configManager.get().idleTimeoutSeconds });
+      broadcast('UNLOCKED', { session, state: stateMachine.getState() }); syncState();
+      res.json({ ok: true, state: stateMachine.getState(), session });
+    } catch (err) { sendErr(res, err); }
+  });
+  app.post('/api/admin/reset', requireAdmin, (req, res) => {
+    stateMachine.forceReset();
+    broadcast('FORCE_RESET', { state: stateMachine.getState() }); syncState();
+    res.json({ ok: true, state: stateMachine.getState() });
+  });
+  app.post('/api/admin/reprint', requireAdmin, async (req, res) => {
+    const id = req.body?.sessionId ? String(req.body.sessionId).trim() : '';
+    const s = id ? storage.getSessionById(id) : storage.getLatestSession();
+    if (!s) return fail(res, 404, 'ไม่พบรอบถ่ายที่ต้องการพิมพ์ซ้ำ');
+    const fp = safePath(storage.sessionsDir, s.id, 'photo.png');
+    if (!fp || !fs.existsSync(fp)) return fail(res, 404, 'ไม่พบไฟล์รูปภาพสำหรับพิมพ์ซ้ำ');
+    const r = await executePrint({ filePath: fp, copies: 1, type: 'reprint', sessionId: s.id });
+    if (!r.ok) { syncDash(); return res.status(500).json({ ok: false, error: `พิมพ์ซ้ำไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult }); }
+    return res.json({ ok: true, session: recordSessionPrint(s.id, 1), job: r.job, printResult: r.printResult });
+  });
+  app.patch('/api/admin/settings', requireAdmin, (req, res) => {
+    try {
+      const settings = getSettingsPayload(configManager.update(req.body || {}));
+      broadcast('SETTINGS_UPDATED', { settings }); syncState(); syncDash();
+      res.json({ ok: true, settings });
+    } catch (err) { fail(res, 400, err.message); }
+  });
+  app.get('/api/admin/printers', requireAdmin, async (req, res) => {
+    const cfg = configManager.get();
+    const printers = typeof printer.listPrinters === 'function' ? await printer.listPrinters() : [];
+    res.json({ ok: true, printers, selectedPrinter: cfg.printerName, printMode: cfg.printMode });
+  });
+  app.post('/api/admin/printers/test', requireAdmin, async (req, res) => {
+    const calPath = path.join(configManager.get().dataDir, 'calibration-test.png');
+    try { await compositor.generateCalibrationSheet(calPath); } catch (err) { return fail(res, 500, `สร้างไฟล์ทดสอบไม่สำเร็จ: ${err.message}`); }
+    const r = await executePrint({ filePath: calPath, copies: 1, type: 'calibration', sessionId: 'calibration' });
+    return r.ok ? res.json({ ok: true, job: r.job, printResult: r.printResult })
+      : res.status(500).json({ ok: false, error: `พิมพ์ทดสอบไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult });
+  });
+  app.get('/api/admin/print-jobs', requireAdmin, (req, res) => res.json({ ok: true, jobs: storage.getPrintJobs(req.query.limit) }));
+  app.post('/api/admin/print-jobs/:jobId/retry', requireAdmin, async (req, res) => {
+    const orig = storage.getPrintJobById(req.params.jobId);
+    if (!orig) return fail(res, 404, 'ไม่พบประวัติการพิมพ์ที่ระบุ');
+    if (!orig.filePath || !fs.existsSync(orig.filePath)) return fail(res, 404, 'ไม่พบไฟล์รูปภาพสำหรับพิมพ์ซ้ำ');
+    const copies = orig.copies || 1;
+    const r = await executePrint({ filePath: orig.filePath, copies, type: orig.type, sessionId: orig.sessionId });
+    if (!r.ok) return res.status(500).json({ ok: false, error: `สั่งพิมพ์ซ้ำไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult });
+    if (orig.sessionId && orig.type !== 'calibration') recordSessionPrint(orig.sessionId, copies);
+    return res.json({ ok: true, job: r.job, printResult: r.printResult });
+  });
+  app.get('/api/admin/dashboard', requireAdmin, (req, res) => res.json(getDashboardPayload()));
+  app.get('/api/admin/frames', requireAdmin, (req, res) => res.json({ frames: listFrames(false) }));
+  app.post('/api/admin/frames', requireAdmin, multerWrap(uploadFrame.single('file')), async (req, res) => {
+    if (!req.file?.buffer) return fail(res, 400, 'กรุณาเลือกไฟล์กรอบรูป PNG');
+    const name = req.body?.name ? String(req.body.name).trim() : '', layout = req.body?.layout ? String(req.body.layout).trim() : '4-grid';
+    if (!name) return fail(res, 400, 'กรุณาระบุชื่อกรอบรูป');
+    if (!getLayout(layout)) return fail(res, 400, 'รูปแบบเลย์เอาต์ต้องเป็น 4-grid หรือ dual-strip');
+    try {
+      const v = await compositor.validateFramePng(req.file.buffer, layout);
+      if (!v.valid) return fail(res, 400, v.error || 'ไฟล์ PNG ไม่ถูกต้อง');
+      const id = `frame-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`, filename = `${id}.png`, dest = path.join(storage.framesDir, filename);
+      if (v.width === 1240 && v.height === 1748 && v.hasAlpha) fs.writeFileSync(dest, req.file.buffer);
+      else await sharp(req.file.buffer).ensureAlpha().resize(1240, 1748, { fit: 'fill' }).png().toFile(dest);
+      const frame = storage.addFrame({ id, name, layout, filename, url: `/media/frames/${filename}`, active: true, isStarter: false, createdAt: new Date().toISOString() });
+      broadcast('FRAMES_UPDATED', { frames: listFrames(false) });
+      return res.status(201).json({ ok: true, frame, warning: v.warning || null });
+    } catch (err) { return fail(res, 400, `ไม่สามารถอ่านไฟล์ภาพ PNG ได้: ${err.message}`); }
+  });
+  app.patch('/api/admin/frames/:id', requireAdmin, (req, res) => {
+    const patch = {};
+    if (req.body?.active !== undefined) patch.active = Boolean(req.body.active);
+    if (req.body?.name !== undefined) patch.name = String(req.body.name).trim();
+    if (req.body?.layout !== undefined) {
+      if (!getLayout(req.body.layout)) return fail(res, 400, 'รูปแบบเลย์เอาต์ไม่ถูกต้อง');
+      patch.layout = req.body.layout;
+    }
+    const updated = storage.updateFrame(req.params.id, patch);
+    if (!updated) return fail(res, 404, 'ไม่พบกรอบรูปที่ต้องการแก้ไข');
+    broadcast('FRAMES_UPDATED', { frames: listFrames(false) });
+    return res.json({ ok: true, frame: updated });
+  });
+  app.delete('/api/admin/frames/:id', requireAdmin, (req, res) => {
+    const removed = storage.deleteFrame(req.params.id);
+    if (!removed) return fail(res, 404, 'ไม่พบกรอบรูปที่ต้องการลบ');
+    broadcast('FRAMES_UPDATED', { frames: listFrames(false) });
+    return res.json({ ok: true, deleted: removed });
+  });
+
+  app.use((err, req, res, next) => (err ? fail(res, 500, err.message || 'เกิดข้อผิดพลาด') : next()));
+
+  server = http.createServer(app);
+  wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('connection', (ws, req) => {
+    ws.role = new URL(req.url || '/ws', 'http://localhost').searchParams.get('role') === 'admin' ? 'admin' : 'kiosk';
+    ws.send(JSON.stringify({ type: 'STATE_SYNC', payload: getPublicStatePayload() }));
+    broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() });
+    ws.on('message', (data) => {
+      try { if (JSON.parse(String(data))?.type === 'PING') ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() })); } catch (_) {}
+    });
+    ws.on('close', () => broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() }));
+  });
+
+  return {
+    app, server, wss, configManager, storage, stateMachine, getNetworkInfo: getNet, getPublicStatePayload,
+    async start(portOverride) {
+      const p = portOverride !== undefined ? portOverride : configManager.get().port;
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(p, '0.0.0.0', () => { server.removeListener('error', reject); resolve(); });
+      });
+      return getNet();
+    },
+    async close() {
+      stateMachine.dispose();
+      for (const c of wss.clients) try { c.terminate(); } catch (_) {}
+      await new Promise((resolve) => wss.close(resolve));
+      if (server.listening) await new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
+
+if (require.main === module) {
+  const inst = createApp();
+  inst.start().then((net) => {
+    console.log(`Baan Krob Photo Booth listening on http://localhost:${net.port}`);
+    console.log(`Kiosk URL: ${net.kioskUrl} | Admin URL: ${net.adminUrl} | Print mode: ${inst.configManager.get().printMode}`);
+  }).catch((err) => { console.error('Failed to start server:', err); process.exit(1); });
+  const shutdown = async () => { try { await inst.close(); } finally { process.exit(0); } };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = { createApp };

@@ -1,0 +1,19 @@
+{
+  "name": "baan-krob-photobooth",
+  "version": "1.0.0",
+  "description": "Local-first Street Art Photo Booth for Baan Krob Art & Frame",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js",
+    "generate-frames": "node scripts/generate-starter-frames.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "gifenc": "^1.0.3",
+    "multer": "^1.4.5-lts.1",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.33.5",
+    "ws": "^8.18.0"
+  }
+}

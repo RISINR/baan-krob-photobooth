@@ -1,0 +1,361 @@
+(function () {
+  'use strict';
+  const I18n = window.BoothI18n;
+  const isDemoParam = new URLSearchParams(location.search).get('demo') === '1';
+  const LAYOUT_SLOTS = {
+    '4-grid': [
+      { s: 0, x: 60, y: 172, w: 542, h: 660 }, { s: 1, x: 638, y: 172, w: 542, h: 660 },
+      { s: 2, x: 60, y: 868, w: 542, h: 660 }, { s: 3, x: 638, y: 868, w: 542, h: 660 }
+    ],
+    'dual-strip': [
+      { s: 0, x: 40, y: 96, w: 540, h: 344 }, { s: 1, x: 40, y: 464, w: 540, h: 344 },
+      { s: 2, x: 40, y: 832, w: 540, h: 344 }, { s: 3, x: 40, y: 1200, w: 540, h: 344 },
+      { s: 0, x: 660, y: 96, w: 540, h: 344 }, { s: 1, x: 660, y: 464, w: 540, h: 344 },
+      { s: 2, x: 660, y: 832, w: 540, h: 344 }, { s: 3, x: 660, y: 1200, w: 540, h: 344 }
+    ]
+  };
+  const FILTERS = [
+    { id: 'natural', key: 'filterNatural', css: 'brightness(1.03) saturate(1.06)' },
+    { id: 'zine-bw', key: 'filterZineBw', css: 'grayscale(1) contrast(1.45) brightness(0.96)' },
+    { id: 'vintage', key: 'filterVintage', css: 'sepia(0.32) contrast(1.06) brightness(1.03) saturate(0.82)' }
+  ];
+  const $ = (id) => document.getElementById(id);
+  const stages = { STANDBY: $('stage-standby'), FRAME: $('stage-frame'), CAPTURE: $('stage-capture'), SELECT_FILTER: $('stage-studio'), RESULT: $('stage-result') };
+  const st = {
+    stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
+    captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], retakeUsed: false, fromStudio: false,
+    isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, wsOk: false,
+    autoTimer: null, autoSec: 45, frameCache: new Map(), lastKey: 0
+  };
+
+  let actx = null;
+  function unlockAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!actx) try { actx = new AC(); } catch (_e) { return null; }
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    return actx;
+  }
+  function tone(freq, dur, type, vol) {
+    const c = unlockAudio();
+    if (!c) return;
+    const o = c.createOscillator(), g = c.createGain(), now = c.currentTime;
+    o.type = type || 'triangle'; o.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(vol || 0.2, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g); g.connect(c.destination); o.start(now); o.stop(now + dur + 0.02);
+  }
+  const playShutter = () => { tone(1200, 0.05, 'square', 0.16); setTimeout(() => tone(420, 0.05, 'sine', 0.12), 40); };
+  const playChime = () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.16), i * 80));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frameUrl = (f) => (f && (f.url || (f.filename ? '/media/frames/' + encodeURIComponent(f.filename) : ''))) || '';
+  const curFrame = () => st.frames.find((f) => f.id === st.frameId) || st.frames[0] || null;
+  const curFilter = () => FILTERS.find((f) => f.id === st.filterId) || FILTERS[0];
+  const copiesText = (c) => (Number(c) <= 0 ? I18n.t('copiesDigital') : I18n.t('copiesPrint', { n: c }));
+
+  function applyTranslations() {
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
+    const info = I18n.getLangInfo();
+    $('lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
+    $('lang-code').textContent = info.short;
+    $('conn-text').textContent = I18n.t(st.wsOk ? 'wsConnected' : 'wsConnecting');
+    if (st.session) { const t = copiesText(st.session.copies); $('frame-copies-pill').textContent = t; $('capture-copies-pill').textContent = t; }
+    if (st.stage === 'FRAME') renderFrames();
+    if (st.stage === 'SELECT_FILTER') renderStudio();
+    if (st.stage === 'RESULT' && st.lastSession) renderResult(st.lastSession);
+  }
+  function setStage(name) {
+    st.stage = name;
+    Object.keys(stages).forEach((k) => stages[k].classList.toggle('active', k === name));
+    $('btn-lang').classList.toggle('hidden', name === 'CAPTURE' || name === 'RESULT');
+  }
+  function clearShots() {
+    st.shots.forEach((s) => { try { URL.revokeObjectURL(s.url); } catch (_e) {} });
+    st.shots = []; st.picked = [0, 1, 2, 3];
+    $('capture-strip').innerHTML = ''; $('capture-strip').classList.add('hidden');
+  }
+  function stopCamera() {
+    if (st.demoRaf) { cancelAnimationFrame(st.demoRaf); st.demoRaf = 0; }
+    if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
+    $('cam-video').srcObject = null;
+  }
+  async function startCamera() {
+    if (st.demo) {
+      $('cam-fallback').classList.add('hidden'); $('cam-video').classList.add('hidden');
+      const cv = $('demo-canvas'), ctx = cv.getContext('2d'), t0 = performance.now();
+      cv.classList.remove('hidden');
+      if (st.demoRaf) cancelAnimationFrame(st.demoRaf);
+      const draw = (now) => {
+        const t = (now - t0) / 1000, w = cv.width, h = cv.height, dx = Math.sin(t) * 20;
+        ctx.fillStyle = '#24242b'; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#383844'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.45, 130, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.43, 88, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111'; ctx.beginPath();
+        ctx.arc(w / 2 - 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.arc(w / 2 + 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 6; ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.44, 34, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+        st.demoRaf = requestAnimationFrame(draw);
+      };
+      st.demoRaf = requestAnimationFrame(draw);
+      return;
+    }
+    if (st.stream) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('cam-fallback').classList.remove('hidden'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+      if (st.stage === 'STANDBY') { stream.getTracks().forEach((t) => t.stop()); return; }
+      st.stream = stream; $('cam-video').srcObject = stream;
+      $('cam-video').classList.remove('hidden'); $('demo-canvas').classList.add('hidden'); $('cam-fallback').classList.add('hidden');
+      await $('cam-video').play().catch(() => {});
+    } catch (_e) { $('cam-fallback').classList.remove('hidden'); }
+  }
+  function renderFrames() {
+    const grid = $('frame-grid'); grid.innerHTML = '';
+    if (!st.frames.length) { grid.innerHTML = '<p style="padding:12px">' + I18n.t('noFrames') + '</p>'; $('btn-to-capture').disabled = true; return; }
+    if (!st.frames.some((f) => f.id === st.frameId)) st.frameId = st.frames[0].id;
+    $('btn-to-capture').disabled = false;
+    st.frames.forEach((f) => {
+      const card = document.createElement('button');
+      card.type = 'button'; card.className = 'frame-card' + (f.id === st.frameId ? ' selected' : '');
+      card.innerHTML = '<div class="frame-thumb checkerboard"><img alt=""></div><span class="frame-title"></span><span class="frame-tag"></span>';
+      card.querySelector('img').src = frameUrl(f);
+      card.querySelector('.frame-title').textContent = f.name || 'Frame';
+      card.querySelector('.frame-tag').textContent = I18n.t(f.layout === 'dual-strip' ? 'layoutStrip' : 'layoutGrid');
+      card.onclick = () => { unlockAudio(); tone(580, 0.05, 'sine', 0.08); st.frameId = f.id; renderFrames(); };
+      grid.appendChild(card);
+    });
+  }
+  function enterCaptureStage() {
+    const frame = curFrame(), total = st.captureMode === '4-direct' ? 4 : 6;
+    $('cam-guide').classList.toggle('strip', Boolean(frame && frame.layout === 'dual-strip'));
+    $('capture-shot-pill').textContent = I18n.t('shotProgress', { n: 1, total });
+    $('capture-copies-pill').textContent = copiesText(st.session && st.session.copies);
+    $('cam-start-bar').classList.remove('hidden'); $('countdown-box').classList.add('hidden'); $('btn-back-frame').classList.remove('hidden');
+    setStage('CAPTURE'); startCamera();
+  }
+  function snapShot() {
+    return new Promise((resolve, reject) => {
+      const src = st.demo ? $('demo-canvas') : $('cam-video');
+      const w = (st.demo ? src.width : src.videoWidth) || 1280, h = (st.demo ? src.height : src.videoHeight) || 720;
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d'); ctx.translate(w, 0); ctx.scale(-1, 1); ctx.drawImage(src, 0, 0, w, h);
+      cv.toBlob((blob) => {
+        if (!blob) return reject(new Error('Capture failed'));
+        const url = URL.createObjectURL(blob), img = new Image();
+        img.onload = () => resolve({ blob, url, img }); img.onerror = () => resolve({ blob, url, img: null }); img.src = url;
+      }, 'image/jpeg', 0.92);
+    });
+  }
+  async function runCaptureSequence() {
+    if (st.stage !== 'CAPTURE' || st.isCapturing || !st.session || (!st.demo && !st.stream)) return;
+    unlockAudio();
+    const runId = ++st.runId; st.isCapturing = true; clearShots();
+    $('cam-start-bar').classList.add('hidden'); $('btn-back-frame').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
+    try {
+      await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
+      const total = st.captureMode === '4-direct' ? 4 : 6;
+      for (let i = 0; i < total; i++) {
+        if (st.runId !== runId) return;
+        $('capture-shot-pill').textContent = I18n.t('shotProgress', { n: i + 1, total });
+        $('countdown-shot').textContent = I18n.t('shotProgress', { n: i + 1, total });
+        $('countdown-box').classList.remove('hidden');
+        for (let c = 3; c >= 1; c--) {
+          if (st.runId !== runId) return;
+          $('countdown-num').textContent = String(c); tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22); await sleep(850);
+        }
+        if (st.runId !== runId) return;
+        $('countdown-box').classList.add('hidden'); playShutter();
+        $('cam-flash').classList.remove('on'); void $('cam-flash').offsetWidth; $('cam-flash').classList.add('on');
+        const shot = await snapShot();
+        if (st.runId !== runId) { URL.revokeObjectURL(shot.url); return; }
+        st.shots.push(shot);
+        const thumb = document.createElement('img'); thumb.src = shot.url; $('capture-strip').appendChild(thumb);
+        await sleep(800);
+      }
+      if (st.runId !== runId) return;
+      st.isCapturing = false; st.picked = [0, 1, 2, 3]; stopCamera(); enterStudioStage();
+    } catch (_e) {
+      if (st.runId !== runId) return;
+      st.isCapturing = false; $('cam-start-bar').classList.remove('hidden'); $('btn-back-frame').classList.remove('hidden');
+    }
+  }
+  function loadFrameImg(url) {
+    if (!url) return Promise.resolve(null);
+    if (st.frameCache.has(url)) return Promise.resolve(st.frameCache.get(url));
+    return new Promise((r) => { const i = new Image(); i.onload = () => { st.frameCache.set(url, i); r(i); }; i.onerror = () => r(null); i.src = url; });
+  }
+  async function drawStudioCanvas() {
+    const cv = $('studio-canvas'), ctx = cv.getContext('2d'), scale = cv.width / 1240;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    const frame = curFrame(), slots = LAYOUT_SLOTS[frame && frame.layout === 'dual-strip' ? 'dual-strip' : '4-grid'], fCss = curFilter().css;
+    slots.forEach((slot) => {
+      const idx = st.picked[slot.s], shot = idx != null ? st.shots[idx] : null;
+      const dx = slot.x * scale, dy = slot.y * scale, dw = slot.w * scale, dh = slot.h * scale;
+      if (!shot || !shot.img) { ctx.fillStyle = '#d4d4d8'; ctx.fillRect(dx, dy, dw, dh); return; }
+      const iw = shot.img.naturalWidth || shot.img.width, ih = shot.img.naturalHeight || shot.img.height, rS = iw / ih, rD = dw / dh;
+      let sx = 0, sy = 0, sw = iw, sh = ih;
+      if (rS > rD) { sw = ih * rD; sx = (iw - sw) / 2; } else { sh = iw / rD; sy = (ih - sh) / 2; }
+      ctx.save(); ctx.filter = fCss; ctx.drawImage(shot.img, sx, sy, sw, sh, dx, dy, dw, dh); ctx.restore();
+    });
+    const fi = await loadFrameImg(frameUrl(frame));
+    if (fi) ctx.drawImage(fi, 0, 0, cv.width, cv.height);
+  }
+  function renderStudio() {
+    const isPick6 = st.captureMode !== '4-direct' && st.shots.length > 4;
+    $('pick-section').classList.toggle('hidden', !isPick6);
+    $('studio-hint').textContent = isPick6 ? I18n.t('pick4Hint', { total: st.shots.length }) : '';
+    $('btn-retake').classList.toggle('hidden', !(st.captureMode === '4-direct' && !st.retakeUsed));
+    $('studio-error').classList.add('hidden');
+    if (isPick6) {
+      const pg = $('pick-grid'); pg.innerHTML = '';
+      st.shots.forEach((s, idx) => {
+        const pos = st.picked.indexOf(idx), btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'pick-item' + (pos >= 0 ? ' picked' : '');
+        btn.innerHTML = '<img alt="">' + (pos >= 0 ? '<span class="pick-badge">' + (pos + 1) + '</span>' : '');
+        btn.querySelector('img').src = s.url;
+        btn.onclick = () => {
+          unlockAudio(); tone(620, 0.04, 'sine', 0.08);
+          const cur = st.picked.indexOf(idx);
+          if (cur >= 0) st.picked[cur] = null;
+          else { const empty = st.picked.indexOf(null); if (empty >= 0) st.picked[empty] = idx; else { st.picked.shift(); st.picked.push(idx); } }
+          renderStudio();
+        };
+        pg.appendChild(btn);
+      });
+    }
+    const fr = $('filter-row'); fr.innerHTML = '';
+    FILTERS.forEach((f) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'btn filter-btn' + (f.id === st.filterId ? ' selected' : '');
+      b.textContent = I18n.t(f.key);
+      b.onclick = () => { unlockAudio(); tone(600, 0.04, 'sine', 0.08); st.filterId = f.id; renderStudio(); };
+      fr.appendChild(b);
+    });
+    $('btn-confirm-complete').disabled = st.picked.some((v) => v === null || !st.shots[v]);
+    drawStudioCanvas();
+  }
+  function enterStudioStage() { st.fromStudio = false; setStage('SELECT_FILTER'); renderStudio(); }
+
+  async function submitComplete() {
+    if (!st.session || st.picked.some((v) => v === null || !st.shots[v])) return;
+    const frame = curFrame();
+    $('processing-overlay').classList.remove('hidden'); $('studio-error').classList.add('hidden');
+    const fd = new FormData();
+    st.picked.forEach((idx, i) => fd.append('photos', st.shots[idx].blob, 'shot-' + (i + 1) + '.jpg'));
+    if (frame) { fd.append('frameId', frame.id); fd.append('layout', frame.layout); }
+    fd.append('filter', st.filterId);
+    try {
+      const res = await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/complete', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Upload error');
+      $('processing-overlay').classList.add('hidden');
+      st.lastSession = data.session; playChime();
+      enterResultStage(data.session, data.printResult, data.autoLockSeconds);
+    } catch (err) {
+      $('processing-overlay').classList.add('hidden');
+      $('studio-error').textContent = err.message; $('studio-error').classList.remove('hidden');
+    }
+  }
+  function renderResult(s, printRes) {
+    $('result-photo').src = s.photoUrl || ''; $('result-gif').src = s.gifUrl || '';
+    $('result-qr').src = s.qrDataUrl || ''; $('result-url').textContent = s.downloadUrl || '';
+    const copies = Number(s.copiesRequested != null ? s.copiesRequested : (s.printCount || 0));
+    let msg = I18n.t('printDigital');
+    if (printRes && printRes.failed) msg = I18n.t('printFailed');
+    else if (copies > 0) msg = I18n.t(printRes && printRes.simulated ? 'printMock' : 'printSending', { n: copies });
+    $('result-print-msg').textContent = msg;
+  }
+  function enterResultStage(session, printRes, autoSec) {
+    st.lastSession = session || st.lastSession; setStage('RESULT');
+    $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary');
+    $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden');
+    renderResult(st.lastSession || {}, printRes);
+    if (st.autoTimer) clearInterval(st.autoTimer);
+    st.autoSec = Math.max(0, Number(autoSec != null ? autoSec : 45));
+    $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
+    st.autoTimer = setInterval(() => {
+      st.autoSec = Math.max(0, st.autoSec - 1);
+      $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
+      if (st.autoSec <= 0) { clearInterval(st.autoTimer); st.autoTimer = null; fetchState(); }
+    }, 1000);
+  }
+  function enterStandby() {
+    st.runId += 1; st.isCapturing = false; st.session = null; st.fromStudio = false; st.retakeUsed = false;
+    if (st.autoTimer) { clearInterval(st.autoTimer); st.autoTimer = null; }
+    stopCamera(); clearShots();
+    $('processing-overlay').classList.add('hidden'); $('countdown-box').classList.add('hidden');
+    setStage('STANDBY');
+  }
+  function enterUnlocked(session) {
+    const same = st.session && session && st.session.id === session.id;
+    st.session = session || st.session;
+    if (!same || st.stage === 'STANDBY' || st.stage === 'RESULT') {
+      st.runId += 1; st.isCapturing = false; st.retakeUsed = false; st.fromStudio = false;
+      clearShots(); $('frame-copies-pill').textContent = copiesText(st.session && st.session.copies);
+      setStage('FRAME'); renderFrames();
+    }
+  }
+  function applyState(d) {
+    if (!d) return;
+    if (d.theme === 'darkroom' || d.theme === 'gallery' || d.theme === 'zine') document.documentElement.dataset.theme = d.theme;
+    if (d.captureMode) st.captureMode = d.captureMode;
+    if (d.shopName) { $('standby-shop').textContent = d.shopName; $('frame-shop-sub').textContent = d.shopName; }
+    if (d.eventName) $('standby-event').textContent = d.eventName;
+    if (d.lastCompletedSession) st.lastSession = d.lastCompletedSession;
+    if (d.state === 'STANDBY') { if (st.stage !== 'STANDBY') enterStandby(); }
+    else if (d.state === 'UNLOCKED') enterUnlocked(d.activeSession);
+    else if (d.state === 'RESULT') enterResultStage(d.lastCompletedSession || d.activeSession, null, d.remainingSeconds);
+  }
+  async function fetchState() { try { const r = await fetch('/api/state', { cache: 'no-store' }); if (r.ok) applyState(await r.json()); } catch (_e) {} }
+  async function fetchFrames() { try { const r = await fetch('/api/frames?active=true', { cache: 'no-store' }); if (r.ok) { st.frames = (await r.json()).frames || []; if (st.stage === 'FRAME') renderFrames(); } } catch (_e) {} }
+  function connectWs() {
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?role=kiosk');
+    ws.onopen = () => { st.wsOk = true; $('conn-status').className = 'conn-status ok'; $('conn-text').textContent = I18n.t('wsConnected'); fetchState(); fetchFrames(); };
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (_e) { return; }
+      const p = m.payload || m;
+      if (m.type === 'STATE_SYNC') applyState(p);
+      else if (m.type === 'UNLOCKED') enterUnlocked(p.session || p);
+      else if (m.type === 'FORCE_RESET') enterStandby();
+      else if (m.type === 'FRAMES_UPDATED') fetchFrames();
+      else if (m.type === 'SETTINGS_UPDATED') { applyState(p.settings || p); if (st.stage === 'SELECT_FILTER') renderStudio(); }
+    };
+    ws.onclose = () => { st.wsOk = false; $('conn-status').className = 'conn-status err'; $('conn-text').textContent = I18n.t('wsConnecting'); setTimeout(connectWs, 2500); };
+  }
+
+  I18n.LANGS.forEach((l) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn lang-card';
+    b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span>';
+    b.onclick = () => { I18n.setLang(l.code); applyTranslations(); $('lang-modal').classList.add('hidden'); };
+    $('lang-grid').appendChild(b);
+  });
+  $('btn-lang').onclick = () => $('lang-modal').classList.remove('hidden');
+  $('lang-modal').onclick = (e) => { if (e.target === $('lang-modal')) $('lang-modal').classList.add('hidden'); };
+  $('btn-to-capture').onclick = () => { if (st.fromStudio && st.shots.length >= 4) enterStudioStage(); else enterCaptureStage(); };
+  $('btn-back-frame').onclick = () => { stopCamera(); setStage('FRAME'); renderFrames(); };
+  $('btn-studio-frame').onclick = () => { st.fromStudio = true; setStage('FRAME'); renderFrames(); };
+  $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
+  $('btn-start-shoot').onclick = runCaptureSequence;
+  $('btn-retake').onclick = () => { st.retakeUsed = true; clearShots(); enterCaptureStage(); };
+  $('btn-confirm-complete').onclick = submitComplete;
+  $('tab-photo').onclick = () => { $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary'); $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden'); };
+  $('tab-gif').onclick = () => { $('tab-gif').classList.add('btn-primary'); $('tab-photo').classList.remove('btn-primary'); $('result-gif').classList.remove('hidden'); $('result-photo').classList.add('hidden'); };
+  $('btn-finish').onclick = async () => {
+    const id = (st.lastSession && st.lastSession.id) || (st.session && st.session.id);
+    if (id) try { await fetch('/api/sessions/' + encodeURIComponent(id) + '/finish', { method: 'POST' }); } catch (_e) {}
+    enterStandby();
+  };
+  window.addEventListener('keydown', (e) => {
+    if ((e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') || e.repeat) return;
+    const now = Date.now(); if (now - st.lastKey < 350) return; st.lastKey = now;
+    if (st.stage === 'STANDBY') { e.preventDefault(); return; }
+    if (st.stage === 'FRAME') { e.preventDefault(); $('btn-to-capture').click(); }
+    else if (st.stage === 'CAPTURE' && !st.isCapturing) { e.preventDefault(); runCaptureSequence(); }
+    else if (st.stage === 'RESULT') { e.preventDefault(); $('btn-finish').click(); }
+  });
+  setInterval(() => {
+    if (st.session && st.session.id && (st.stage === 'FRAME' || st.stage === 'CAPTURE' || st.stage === 'SELECT_FILTER')) {
+      fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/heartbeat', { method: 'POST' }).catch(() => {});
+    }
+  }, 30000);
+  applyTranslations(); fetchState(); fetchFrames(); connectWs();
+})();
