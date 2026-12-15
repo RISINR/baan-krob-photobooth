@@ -300,6 +300,9 @@
           <div class="panel">
             <h2>ภาพถ่ายล่าสุด</h2>
             <div id="gallery-grid" class="gallery-grid"></div>
+            <div id="gallery-footer" class="gallery-footer hidden">
+              <button type="button" id="gallery-load-more" class="btn">โหลดเพิ่ม</button>
+            </div>
           </div>
         </section>
 
@@ -329,6 +332,16 @@
               <p>โหมดจำนวนช็อต นับถอยหลัง เสียง แฟลช และการปรับสีภาพถ่ายเริ่มต้น</p>
             </aside>
             <div class="panel">
+              <div class="mb-sm">
+                <label class="lbl" for="s-cameraDeviceId">กล้องที่ตู้ (DSLR / Capture Card / Webcam)</label>
+                <div class="row-gap">
+                  <select id="s-cameraDeviceId" class="inp">
+                    <option value="">อัตโนมัติ (กล้องเริ่มต้นของตู้)</option>
+                  </select>
+                  <button type="button" id="refresh-cameras-btn" class="btn">รีเฟรชกล้อง</button>
+                </div>
+                <div id="camera-list-hint" class="muted sm mt-xs">ระบบจะแสดงรายชื่อกล้องเมื่อเปิดหน้าจอตู้ (Kiosk)</div>
+              </div>
               <div class="grid-2">
                 <div><label class="lbl" for="s-captureMode">โหมดถ่ายภาพ</label><select id="s-captureMode" class="inp"><option value="6-pick-4">ถ่าย 6 ช็อต เลือก 4</option><option value="4-direct">ถ่าย 4 ช็อตตรง</option></select></div>
                 <div><label class="lbl" for="s-cameraQuality">ความละเอียดกล้อง</label><select id="s-cameraQuality" class="inp"><option value="sd">ประหยัด (960×540)</option><option value="hd">มาตรฐาน HD (1280×720)</option><option value="fhd">คมชัด Full HD (1920×1080)</option></select></div>

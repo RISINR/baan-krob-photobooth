@@ -9,13 +9,14 @@ const QRCode = require('qrcode');
 const sharp = require('sharp');
 const { WebSocketServer, WebSocket } = require('ws');
 
-const { createConfigManager } = require('./config');
+const { createConfigManager, writeJsonAtomic } = require('./config');
 const { LAYOUTS, FILTERS, getLayout, getFilter } = require('./layouts');
 const { createStorage } = require('./storage');
 const { createStateMachine } = require('./stateMachine');
 const defaultPrinter = require('./printer');
 const compositor = require('./compositor');
 
+const ADMIN_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const SAFE_RE = /^[a-zA-Z0-9._-]+$/;
 const isSafeSeg = (s) => typeof s === 'string' && s.length > 0 && SAFE_RE.test(s) && path.basename(s) === s;
 const fail = (res, code, error) => res.status(code).json({ ok: false, error });
@@ -54,17 +55,59 @@ function createApp(options = {}) {
   const printer = options.printer || defaultPrinter;
   const configManager = createConfigManager({ ...options, projectRoot });
   const storage = createStorage({ dataDir: configManager.get().dataDir, starterFramesDir });
-  const validTokens = new Set(), failedLogins = new Map();
+  const tokenTtlMs = Number(options.adminTokenTtlMs) > 0 ? Number(options.adminTokenTtlMs) : ADMIN_TOKEN_TTL_MS;
+  const tokensPath = path.join(configManager.get().dataDir, 'admin-tokens.json');
+  const validTokens = new Map(), failedLogins = new Map();
+  let kioskCameras = [];
+
+  const pruneExpiredTokens = (now = Date.now()) => {
+    let pruned = false;
+    for (const [tok, exp] of validTokens.entries()) {
+      if (!Number.isFinite(exp) || exp <= now) { validTokens.delete(tok); pruned = true; }
+    }
+    return pruned;
+  };
+  const saveTokens = () => {
+    pruneExpiredTokens();
+    try { writeJsonAtomic(tokensPath, Object.fromEntries(validTokens)); } catch (_) {}
+  };
+  const loadTokens = () => {
+    if (!fs.existsSync(tokensPath)) return;
+    try {
+      const raw = JSON.parse(fs.readFileSync(tokensPath, 'utf8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      const entries = raw.tokens && typeof raw.tokens === 'object' ? Object.entries(raw.tokens) : Object.entries(raw);
+      const now = Date.now();
+      let hadExpired = false;
+      for (const [tok, exp] of entries) {
+        const expMs = Number(exp);
+        if (typeof tok === 'string' && tok && Number.isFinite(expMs) && expMs > now) validTokens.set(tok, expMs);
+        else hadExpired = true;
+      }
+      if (hadExpired) saveTokens();
+    } catch (_) {}
+  };
+  loadTokens();
 
   const verifySecret = (expected, got) => {
     const exp = String(expected || ''), val = String(got ?? '');
     return Boolean(exp) && val.length === exp.length && crypto.timingSafeEqual(Buffer.from(val), Buffer.from(exp));
   };
   const verifyPin = (pin) => verifySecret(configManager.get().adminPin, pin);
-  const requireAdmin = (req, res, next) => {
+  const extractToken = (req) => {
     const hdr = req.headers.authorization || '';
-    const token = hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : (req.query?.token || '');
-    return token && validTokens.has(token) ? next() : fail(res, 401, 'กรุณาเข้าสู่ระบบผู้ดูแล');
+    return hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : String(req.query?.token || '').trim();
+  };
+  const requireAdmin = (req, res, next) => {
+    const token = extractToken(req);
+    const exp = token ? validTokens.get(token) : undefined;
+    if (!exp) return fail(res, 401, 'กรุณาเข้าสู่ระบบผู้ดูแล');
+    if (exp <= Date.now()) {
+      validTokens.delete(token);
+      saveTokens();
+      return fail(res, 401, 'กรุณาเข้าสู่ระบบผู้ดูแล');
+    }
+    return next();
   };
   const requirePairingCode = (req, res, next) => (verifySecret(configManager.get().pairingCode, req.headers['x-pairing-code']) ? next() : fail(res, 401, 'รหัสจับคู่ตู้ไม่ถูกต้อง'));
   const defaultPriceForCopies = (copies, cfg = configManager.get()) => (copies === 2 ? cfg.price2Copies : copies === 1 ? cfg.price1Copy : cfg.priceDigital);
@@ -95,9 +138,10 @@ function createApp(options = {}) {
   const getAdminSettingsPayload = () => configManager.getAdminSettings();
   const getPublicStatePayload = () => ({ ...stateMachine.getSnapshot(), ...getSettingsPayload(), lanUrl: getNet().lanUrl, kioskCount: getKioskCount() });
   const getDashboardPayload = () => {
-    const net = getNet(), stats = storage.getStats();
+    const net = getNet(), stats = storage.getStats(), sessions = storage.getSessions();
     return {
-      today: stats.today, totals: stats.totals, sessions: storage.getSessions(),
+      today: stats.today, totals: stats.totals, sessions, sessionsTotal: sessions.length,
+      kioskCameras: kioskCameras.map((c) => ({ ...c })),
       network: { lanIp: net.lanIp, port: net.port, kioskUrl: net.kioskUrl, adminUrl: net.adminUrl },
       settings: getAdminSettingsPayload()
     };
@@ -274,8 +318,15 @@ function createApp(options = {}) {
     if (!verifyPin(req.body?.pin)) { recent.push(now); failedLogins.set(ip, recent); return fail(res, 401, 'รหัส PIN ไม่ถูกต้อง'); }
     failedLogins.delete(ip);
     const token = crypto.randomBytes(32).toString('hex');
-    validTokens.add(token);
+    validTokens.set(token, Date.now() + tokenTtlMs);
+    saveTokens();
     return res.json({ ok: true, token });
+  });
+  app.post('/api/admin/logout', requireAdmin, (req, res) => {
+    const token = extractToken(req);
+    if (token) validTokens.delete(token);
+    saveTokens();
+    return res.json({ ok: true });
   });
   app.get('/api/admin/verify', requireAdmin, (req, res) => res.json({ ok: true }));
   app.post('/api/admin/unlock', requireAdmin, (req, res) => {
@@ -328,8 +379,9 @@ function createApp(options = {}) {
     if (!verifyPin(currentPin)) return fail(res, 401, 'รหัส PIN ปัจจุบันไม่ถูกต้อง');
     try {
       configManager.setPin(newPin);
-      const caller = (req.headers.authorization || '').slice(7).trim();
-      for (const tok of [...validTokens]) if (tok !== caller) validTokens.delete(tok);
+      const caller = extractToken(req);
+      for (const tok of [...validTokens.keys()]) if (tok !== caller) validTokens.delete(tok);
+      saveTokens();
       return res.json({ ok: true });
     } catch (err) { return fail(res, 400, err.message); }
   });
@@ -451,6 +503,17 @@ function createApp(options = {}) {
     if (orig.sessionId && orig.type !== 'calibration') recordSessionPrint(orig.sessionId, copies);
     return res.json({ ok: true, job: r.job, printResult: r.printResult });
   });
+  app.get('/api/admin/cameras', requireAdmin, (req, res) => res.json({ ok: true, cameras: kioskCameras.map((c) => ({ ...c })) }));
+  app.get('/api/admin/sessions', requireAdmin, (req, res) => {
+    const rawLimit = req.query.limit !== undefined && req.query.limit !== '' ? Number(req.query.limit) : 24;
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 24;
+    const rawOffset = req.query.offset !== undefined && req.query.offset !== '' ? Number(req.query.offset) : 0;
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+    const all = storage.getSessions();
+    const total = all.length;
+    const slice = all.slice(offset, offset + limit);
+    return res.json({ ok: true, sessions: slice, total, limit, offset, hasMore: offset + slice.length < total });
+  });
   app.get('/api/admin/dashboard', requireAdmin, (req, res) => res.json(getDashboardPayload()));
   app.get('/api/admin/frames', requireAdmin, (req, res) => res.json({ frames: listFrames(false) }));
   app.post('/api/admin/frames', requireAdmin, multerWrap(uploadFrame.single('file')), async (req, res) => {
@@ -491,6 +554,21 @@ function createApp(options = {}) {
 
   app.use((err, req, res, next) => (err ? fail(res, 500, err.message || 'เกิดข้อผิดพลาด') : next()));
 
+  const sanitizeCameras = (raw) => {
+    if (!Array.isArray(raw)) return [];
+    const out = [], seen = new Set();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const deviceId = String(item.deviceId ?? '').trim();
+      if (!deviceId || seen.has(deviceId)) continue;
+      seen.add(deviceId);
+      const label = String(item.label ?? '').trim() || `Camera ${out.length + 1}`;
+      out.push({ deviceId, label });
+      if (out.length >= 20) break;
+    }
+    return out;
+  };
+
   server = http.createServer(app);
   wss = new WebSocketServer({ server, path: '/ws' });
   wss.on('connection', (ws, req) => {
@@ -498,7 +576,14 @@ function createApp(options = {}) {
     ws.send(JSON.stringify({ type: 'STATE_SYNC', payload: getPublicStatePayload() }));
     broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() });
     ws.on('message', (data) => {
-      try { if (JSON.parse(String(data))?.type === 'PING') ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() })); } catch (_) {}
+      try {
+        const msg = JSON.parse(String(data));
+        if (msg?.type === 'PING') ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() }));
+        else if (msg?.type === 'KIOSK_CAMERAS') {
+          kioskCameras = sanitizeCameras(msg.payload?.cameras);
+          broadcast('KIOSK_CAMERAS', { cameras: kioskCameras.map((c) => ({ ...c })) });
+        }
+      } catch (_) {}
     });
     ws.on('close', () => broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() }));
   });

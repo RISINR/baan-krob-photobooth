@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const execFileAsync = (cmd, args) => new Promise((resolve, reject) => {
-  execFile(cmd, args, { windowsHide: true, timeout: 15000 }, (err, stdout, stderr) => {
+  execFile(cmd, args, { windowsHide: true, timeout: 30000 }, (err, stdout, stderr) => {
     if (err) return reject(new Error((stderr || stdout || err.message || '').trim() || `Command failed: ${cmd}`));
     resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
   });
@@ -48,16 +48,19 @@ async function listPrinters() {
   return [];
 }
 
-async function printWindows({ filePath, copies, printerName }) {
+function buildWindowsPrintScript({ filePath, copies = 1, printerName = '' }) {
   const printerLine = printerName ? `$doc.PrinterSettings.PrinterName = '${escPs(printerName)}';` : '';
-  const psScript = `Add-Type -AssemblyName System.Drawing
+  return `Add-Type -AssemblyName System.Drawing
 $img = [System.Drawing.Image]::FromFile('${escPs(path.resolve(filePath))}')
 try {
   $doc = New-Object System.Drawing.Printing.PrintDocument
   $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
   $doc.PrinterSettings.Copies = ${Number(copies)}
   ${printerLine}
-  $a6 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.PaperName -match 'A6' } | Select-Object -First 1
+  $sizes = @($doc.PrinterSettings.PaperSizes)
+  $a6 = $sizes | Where-Object { $_.PaperName -match 'A6|105\\s*[x×]\\s*148' } | Select-Object -First 1
+  if (-not $a6) { $a6 = $sizes | Where-Object { $_.Width -ge 395 -and $_.Width -le 430 -and $_.Height -ge 565 -and $_.Height -le 605 } | Select-Object -First 1 }
+  if (-not $a6) { $a6 = $sizes | Where-Object { $_.PaperName -match 'Postcard|Hagaki|4\\s*[x×]\\s*6' } | Select-Object -First 1 }
   if ($a6) { $doc.DefaultPageSettings.PaperSize = $a6 }
   $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
   $doc.add_PrintPage({ param($s, $e)
@@ -69,6 +72,10 @@ try {
   })
   $doc.Print(); $doc.Dispose()
 } finally { $img.Dispose() }`;
+}
+
+async function printWindows({ filePath, copies, printerName }) {
+  const psScript = buildWindowsPrintScript({ filePath, copies, printerName });
   await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript]);
 }
 
@@ -88,4 +95,4 @@ async function printImage({ filePath, copies = 1, printMode = 'mock', printerNam
   return { printed: true, mode: 'live', copies: n, simulated: false, message: `ส่งคำสั่งพิมพ์ ${n} ใบแล้ว` };
 }
 
-module.exports = { printImage, listPrinters };
+module.exports = { printImage, listPrinters, buildWindowsPrintScript };

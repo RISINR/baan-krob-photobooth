@@ -99,9 +99,11 @@ body.modal-open { overflow: hidden; }
 .muted { color: var(--p-muted); }
 .sm { font-size: 0.82rem; }
 .center { text-align: center; }
+.mt-xs { margin-top: 6px; }
 .mt-sm { margin-top: 12px; }
 .mb-sm { margin-bottom: 12px; }
 .btn-full { width: 100%; }
+.job-err { color: var(--p-err); margin-top: 2px; font-weight: 500; }
 
 .checkerboard {
   background-color: var(--p-chk-a);
@@ -813,6 +815,7 @@ select.inp { cursor: pointer; }
 .g-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .g-body { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
 .g-body .grid-2 { grid-template-columns: 1fr 1fr; gap: 6px; }
+.gallery-footer { display: flex; justify-content: center; margin-top: 16px; }
 
 /* Polaris Annotated 2-Column Settings */
 .set-section {

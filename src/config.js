@@ -9,7 +9,7 @@ const DEFAULT_CONFIG = {
   shopName: 'บ้านกรอบ อาร์ต แอนด์ เฟรม', eventName: 'February Street Art Event', standbyHeadline: '',
   theme: 'darkroom', defaultLang: 'th', animationsEnabled: true,
   captureMode: '6-pick-4', countdownSeconds: 3, shotDelayMs: 750,
-  cameraQuality: 'hd', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
+  cameraQuality: 'hd', cameraMirror: true, cameraDeviceId: '', soundEnabled: true, flashEnabled: true, allowRetake: true,
   defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06,
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
@@ -122,7 +122,7 @@ function createConfigManager(options = {}) {
         }
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
-      for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
+      for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword', 'cameraDeviceId']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
       for (const k of ['shopName', 'eventName', 'boothName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
       if (patch.boothId !== undefined && /^[a-zA-Z0-9_-]{2,32}$/.test(String(patch.boothId).trim())) next.boothId = String(patch.boothId).trim();
       saveConfig(current.configPath, next);
@@ -151,5 +151,5 @@ function createConfigManager(options = {}) {
 
 module.exports = {
   DEFAULT_CONFIG, VALID_THEMES: ENUM_RULES.theme, VALID_CAPTURE_MODES: ENUM_RULES.captureMode,
-  loadConfig, saveConfig, toPublicConfig, toAdminSettings, createConfigManager
+  loadConfig, saveConfig, writeJsonAtomic, toPublicConfig, toAdminSettings, createConfigManager
 };

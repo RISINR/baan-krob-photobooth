@@ -3,6 +3,7 @@
 
   const TOKEN_KEY = 'bk_admin_token';
   const MODE_KEY = 'bk_admin_mode';
+  const GALLERY_PAGE_SIZE = 24;
   const STATES = {
     STANDBY: ['พร้อมถ่าย (ล็อกอยู่)', ''], UNLOCKED: ['ปลดล็อกแล้ว', 'p-ok'],
     CAPTURING: ['กำลังถ่าย', 'p-warn'], PROCESSING: ['กำลังประมวลผล', 'p-warn'], RESULT: ['กำลังแสดงผลลัพธ์', 'p-ok'],
@@ -11,13 +12,14 @@
   const JOB_STATUS = { sent: ['สำเร็จ', 'p-ok'], mock: ['ทดสอบ', 'p-warn'], failed: ['ล้มเหลว', 'p-err'] };
   const LAYOUTS = { '4-grid': '4 ช่อง A6', 'dual-strip': 'สตริปคู่ 2x6' };
   const FILTERS = { natural: 'ธรรมชาติ', 'soft-glow': 'เกาหลีละมุน', 'zine-bw': 'ขาวดำ Zine', vintage: 'ฟิล์มวินเทจ' };
-  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'defaultFilter'];
+  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'cameraDeviceId', 'defaultFilter'];
   const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation'];
   const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
-    kioskCount: 0, copies: 1, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], frames: [], jobs: [], printers: [], peers: [], selfPeer: null,
+    kioskCount: 0, copies: 1, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
+    frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
 
@@ -94,6 +96,26 @@
     }
   }
 
+  function renderCameras() {
+    const sel = $('s-cameraDeviceId');
+    if (!sel) return;
+    const savedId = S.cfg.cameraDeviceId || '';
+    const opts = ['<option value="">อัตโนมัติ (กล้องเริ่มต้นของตู้)</option>'].concat(
+      S.cameras.map((c) => `<option value="${esc(c.deviceId)}">${esc(c.label || c.deviceId)}</option>`)
+    );
+    if (savedId && !S.cameras.some((c) => c.deviceId === savedId)) {
+      opts.push(`<option value="${esc(savedId)}">${esc(savedId)} (ที่ตั้งค่าไว้ • ยังไม่พบออนไลน์)</option>`);
+    }
+    sel.innerHTML = opts.join('');
+    sel.value = savedId;
+    const hint = $('camera-list-hint');
+    if (hint) {
+      hint.textContent = S.cameras.length
+        ? `พบกล้องจากตู้ ${S.cameras.length} ตัว (เลือกแล้วกดบันทึกการตั้งค่าทั้งหมด)`
+        : (S.kioskCount > 0 ? 'ยังไม่ได้รับรายชื่อกล้องจากตู้ ลองกด "รีเฟรชกล้อง"' : 'ระบบจะแสดงรายชื่อกล้องเมื่อเปิดหน้าจอตู้ (Kiosk)');
+    }
+  }
+
   function renderSettings() {
     CFG_TEXT.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = S.cfg[k]; });
     CFG_NUM.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = String(S.cfg[k]); });
@@ -103,6 +125,32 @@
     $('mode-mock').classList.toggle('active', S.cfg.printMode !== 'live');
     $('mode-live').classList.toggle('active', S.cfg.printMode === 'live');
     if ($('printer-select').options.length) $('printer-select').value = S.cfg.printerName || '';
+    renderCameras();
+  }
+
+  function renderGallery() {
+    const shown = S.sessions.length;
+    const total = Math.max(shown, S.sessionsTotal || shown);
+    $('gallery-count').textContent = (S.sessionsHasMore || shown < total)
+      ? `แสดง ${shown} / ${total} รายการ`
+      : `${total} รายการ`;
+    $('reprint-latest-btn').disabled = shown === 0;
+    $('gallery-grid').innerHTML = shown ? S.sessions.map((s) => `
+      <article class="g-card">
+        <button type="button" class="g-thumb" data-act="view" data-id="${esc(s.id)}"><img src="${esc(s.thumbUrl || s.photoUrl || '')}" alt="รูปถ่าย" loading="lazy" /></button>
+        <div class="g-body">
+          <div class="row-gap" style="justify-content:space-between;font-size:.78rem"><strong>${esc(fmtTime(s.createdAt))}</strong><span class="muted">${s.printCount > 0 ? `พิมพ์ ${s.printCount} ใบ` : 'ดิจิทัล'}</span></div>
+          <div class="muted sm">${esc(LAYOUTS[s.layout] || s.layout)} • ${esc(FILTERS[s.filter] || s.filter)}</div>
+          <div class="grid-2"><button type="button" class="btn btn-sm" data-act="view" data-id="${esc(s.id)}">ดูภาพ</button><button type="button" class="btn btn-sm btn-primary" data-act="reprint" data-id="${esc(s.id)}">พิมพ์ซ้ำ</button></div>
+        </div>
+      </article>`).join('') : '<p class="muted center">ยังไม่มีประวัติรอบถ่าย</p>';
+    const footer = $('gallery-footer');
+    const btn = $('gallery-load-more');
+    if (footer && btn) {
+      footer.classList.toggle('hidden', !S.sessionsHasMore);
+      btn.disabled = S.sessionsLoading;
+      btn.textContent = S.sessionsLoading ? 'กำลังโหลด...' : 'โหลดเพิ่ม';
+    }
   }
 
   function renderDashboard(d) {
@@ -115,18 +163,13 @@
     $('st-total-p').textContent = `สะสมทั้งหมด ${d.totals?.printsCount ?? 0} ใบ`;
     if (d.network?.adminUrl) S.lanUrl = d.network.adminUrl;
     if (d.settings) applyState(d.settings);
-    S.sessions = Array.isArray(d.sessions) ? d.sessions : [];
-    $('gallery-count').textContent = `${S.sessions.length} รายการ`;
-    $('reprint-latest-btn').disabled = S.sessions.length === 0;
-    $('gallery-grid').innerHTML = S.sessions.length ? S.sessions.map((s) => `
-      <article class="g-card">
-        <button type="button" class="g-thumb" data-act="view" data-id="${esc(s.id)}"><img src="${esc(s.thumbUrl || s.photoUrl || '')}" alt="รูปถ่าย" loading="lazy" /></button>
-        <div class="g-body">
-          <div class="row-gap" style="justify-content:space-between;font-size:.78rem"><strong>${esc(fmtTime(s.createdAt))}</strong><span class="muted">${s.printCount > 0 ? `พิมพ์ ${s.printCount} ใบ` : 'ดิจิทัล'}</span></div>
-          <div class="muted sm">${esc(LAYOUTS[s.layout] || s.layout)} • ${esc(FILTERS[s.filter] || s.filter)}</div>
-          <div class="grid-2"><button type="button" class="btn btn-sm" data-act="view" data-id="${esc(s.id)}">ดูภาพ</button><button type="button" class="btn btn-sm btn-primary" data-act="reprint" data-id="${esc(s.id)}">พิมพ์ซ้ำ</button></div>
-        </div>
-      </article>`).join('') : '<p class="muted center">ยังไม่มีประวัติรอบถ่าย</p>';
+    if (Array.isArray(d.kioskCameras)) { S.cameras = d.kioskCameras; renderCameras(); }
+    if (!S.sessionsPaginated && Array.isArray(d.sessions)) {
+      S.sessions = d.sessions.slice(0, GALLERY_PAGE_SIZE);
+      S.sessionsTotal = typeof d.sessionsTotal === 'number' ? d.sessionsTotal : d.sessions.length;
+      S.sessionsHasMore = S.sessions.length < S.sessionsTotal;
+      renderGallery();
+    }
     renderStatus();
   }
 
@@ -186,7 +229,7 @@
       return `<div class="list-card"><div class="list-info">
         <div class="list-title">${esc(JOB_TYPES[j.type] || j.type)} • ${j.copies || 1} ใบ <span class="pill ${stCls}">${esc(stLabel)}</span></div>
         <div class="muted sm">${esc(fmtTime(j.createdAt))} • ${esc(j.printerName || 'Default')}${j.sessionId ? ` • ${esc(j.sessionId)}` : ''}</div>
-        ${j.error ? `<div class="sm" style="color:var(--err)">${esc(j.error)}</div>` : ''}
+        ${j.error ? `<div class="sm job-err">${esc(j.error)}</div>` : ''}
       </div><button type="button" class="btn btn-sm" data-act="retry-job" data-id="${esc(j.id)}">พิมพ์ใหม่</button></div>`;
     }).join('') : '<p class="muted center">ยังไม่มีประวัติการพิมพ์</p>';
   }
@@ -212,14 +255,59 @@
   const refreshStorage = () => api('/api/admin/storage').then((r) => { $('storage-pill').textContent = `${r.sessionsCount} รอบ • ${r.totalMB} MB`; });
   const refreshAnalytics = () => api(`/api/admin/analytics?range=${encodeURIComponent(S.anRange)}`).then(renderAnalytics);
   const refreshPeers = () => api('/api/admin/peers').then(renderPeers);
+  const refreshCameras = () => api('/api/admin/cameras').then((r) => { S.cameras = Array.isArray(r.cameras) ? r.cameras : []; renderCameras(); });
+
+  async function loadSessions({ append = false, fallbackSessions = null, fallbackTotal = null } = {}) {
+    if (S.sessionsLoading) return;
+    const offset = append ? S.sessions.length : 0;
+    const limit = append ? GALLERY_PAGE_SIZE : Math.min(100, Math.max(GALLERY_PAGE_SIZE, S.sessions.length));
+    S.sessionsLoading = true;
+    renderGallery();
+    try {
+      const r = await api(`/api/admin/sessions?limit=${limit}&offset=${offset}`);
+      S.sessionsPaginated = true;
+      const incoming = Array.isArray(r.sessions) ? r.sessions : [];
+      if (append) {
+        const seen = new Set(S.sessions.map((x) => x.id));
+        S.sessions = S.sessions.concat(incoming.filter((x) => x && x.id && !seen.has(x.id)));
+      } else {
+        S.sessions = incoming;
+      }
+      S.sessionsTotal = typeof r.total === 'number' ? r.total : S.sessions.length;
+      S.sessionsHasMore = typeof r.hasMore === 'boolean' ? r.hasMore : S.sessions.length < S.sessionsTotal;
+    } catch (err) {
+      if (!append && Array.isArray(fallbackSessions)) {
+        S.sessions = fallbackSessions;
+        S.sessionsTotal = typeof fallbackTotal === 'number' ? fallbackTotal : fallbackSessions.length;
+        S.sessionsHasMore = false;
+      } else {
+        throw err;
+      }
+    } finally {
+      S.sessionsLoading = false;
+      renderGallery();
+    }
+  }
 
   async function loadAll() {
     try {
-      const [st, dash, fr, pr, jb, disk, an, peers] = await Promise.all([
-        api('/api/state'), api('/api/admin/dashboard'), api('/api/admin/frames'), api('/api/admin/printers'),
+      const [st, dash, sessRes, camRes, fr, pr, jb, disk, an, peers] = await Promise.all([
+        api('/api/state'), api('/api/admin/dashboard'),
+        api(`/api/admin/sessions?limit=${GALLERY_PAGE_SIZE}&offset=0`).catch(() => null),
+        api('/api/admin/cameras').catch(() => null),
+        api('/api/admin/frames'), api('/api/admin/printers'),
         api('/api/admin/print-jobs'), api('/api/admin/storage'), api(`/api/admin/analytics?range=${S.anRange}`), api('/api/admin/peers')
       ]);
-      applyState(st); renderDashboard(dash);
+      applyState(st);
+      if (Array.isArray(camRes?.cameras)) S.cameras = camRes.cameras;
+      if (sessRes && Array.isArray(sessRes.sessions)) {
+        S.sessionsPaginated = true;
+        S.sessions = sessRes.sessions;
+        S.sessionsTotal = typeof sessRes.total === 'number' ? sessRes.total : sessRes.sessions.length;
+        S.sessionsHasMore = typeof sessRes.hasMore === 'boolean' ? sessRes.hasMore : S.sessions.length < S.sessionsTotal;
+      }
+      renderDashboard(dash);
+      if (S.sessionsPaginated) renderGallery();
       if (typeof st.defaultCopies === 'number') {
         S.copies = st.defaultCopies;
         document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', Number(x.dataset.copies) === S.copies));
@@ -244,9 +332,11 @@
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       const p = msg.payload || msg;
       if (['STATE_SYNC', 'UNLOCKED', 'FORCE_RESET', 'SETTINGS_UPDATED'].includes(msg.type)) applyState(p.settings || p);
-      if (msg.type === 'KIOSK_STATUS' && typeof p.kioskCount === 'number') { S.kioskCount = p.kioskCount; renderStatus(); }
+      if (msg.type === 'KIOSK_STATUS' && typeof p.kioskCount === 'number') { S.kioskCount = p.kioskCount; renderStatus(); renderCameras(); }
+      if (msg.type === 'KIOSK_CAMERAS' && Array.isArray(p.cameras)) { S.cameras = p.cameras; renderCameras(); }
       if (msg.type === 'DASHBOARD_UPDATED') {
         if (p.today) renderDashboard(p); else api('/api/admin/dashboard').then(renderDashboard).catch(() => {});
+        loadSessions({ append: false }).catch(() => {});
         refreshJobs().catch(() => {}); refreshStorage().catch(() => {}); refreshAnalytics().catch(() => {});
       }
       if (msg.type === 'FRAMES_UPDATED') { if (Array.isArray(p.frames)) { S.frames = p.frames; renderFrames(); } else refreshFrames().catch(() => {}); }
@@ -260,6 +350,7 @@
 
   function logout(msg = '') {
     S.token = ''; sessionStorage.removeItem(TOKEN_KEY); disconnectWs(); clearInterval(S.cdTimer);
+    S.sessions = []; S.sessionsTotal = 0; S.sessionsHasMore = false; S.sessionsPaginated = false; S.cameras = [];
     $('admin-app').classList.add('hidden'); $('login-screen').classList.remove('hidden'); $('pin-input').value = '';
     if (msg) { $('login-error').textContent = msg; $('login-error').classList.remove('hidden'); }
   }
@@ -270,7 +361,7 @@
     catch (e) { toast(e.message, 'err'); }
   }
   async function doReprint(sessionId) {
-    try { await api('/api/admin/reprint', { method: 'POST', body: JSON.stringify(sessionId ? { sessionId } : {}) }); toast('ส่งคำสั่งพิมพ์ซ้ำ 1 ใบแล้ว', 'ok'); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); refreshJobs().catch(() => {}); }
+    try { await api('/api/admin/reprint', { method: 'POST', body: JSON.stringify(sessionId ? { sessionId } : {}) }); toast('ส่งคำสั่งพิมพ์ซ้ำ 1 ใบแล้ว', 'ok'); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); loadSessions({ append: false }).catch(() => {}); refreshJobs().catch(() => {}); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -298,7 +389,10 @@
     $('admin-mode-btn').addEventListener('click', () => {
       applyAdminMode(document.documentElement.dataset.adminMode === 'dark' ? 'light' : 'dark');
     });
-    $('logout-btn').addEventListener('click', () => logout(''));
+    $('logout-btn').addEventListener('click', () => {
+      if (S.token) fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.token } }).catch(() => {});
+      logout('');
+    });
     $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
     document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', x === b));
@@ -372,10 +466,17 @@
     document.querySelectorAll('[data-clean-days]').forEach((b) => b.addEventListener('click', () => {
       const days = Number(b.dataset.cleanDays);
       confirmAction('ล้างรูปถ่ายในเครื่อง', days === 0 ? 'ลบรูปถ่ายทั้งหมดออกจากเครื่องใช่หรือไม่? (สถิติยอดขาย กรอบรูป และบัญชีกำไรยังอยู่ครบ)' : `ลบรูปถ่ายที่เก่ากว่า ${days} วัน ใช่หรือไม่?`, async () => {
-        try { const r = await api('/api/admin/storage/cleanup', { method: 'POST', body: JSON.stringify({ olderThanDays: days }) }); toast(`ลบแล้ว ${r.removedCount} รอบ`, 'ok'); refreshStorage(); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); } catch (e) { toast(e.message, 'err'); }
+        try { const r = await api('/api/admin/storage/cleanup', { method: 'POST', body: JSON.stringify({ olderThanDays: days }) }); toast(`ลบแล้ว ${r.removedCount} รอบ`, 'ok'); refreshStorage(); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); loadSessions({ append: false }).catch(() => {}); } catch (e) { toast(e.message, 'err'); }
       });
     }));
 
+    $('refresh-cameras-btn').addEventListener('click', async () => {
+      try {
+        await refreshCameras();
+        toast(S.cameras.length ? `พบกล้อง ${S.cameras.length} ตัว` : 'ไม่พบกล้องจากตู้ (ตรวจสอบว่าเปิดหน้าจอตู้แล้ว)', S.cameras.length ? 'ok' : '');
+      } catch (e) { toast(e.message, 'err'); }
+    });
+    $('gallery-load-more').addEventListener('click', () => loadSessions({ append: true }).catch((e) => toast(e.message, 'err')));
     $('mode-mock').addEventListener('click', () => saveSettings({ printMode: 'mock' }, 'เปลี่ยนเป็นโหมดทดสอบ (Dry-Run)'));
     $('mode-live').addEventListener('click', () => saveSettings({ printMode: 'live' }, 'เปลี่ยนเป็นโหมดพิมพ์จริง (Live)'));
     $('save-printer-btn').addEventListener('click', () => saveSettings({ printerName: $('printer-select').value }, 'บันทึกเครื่องพิมพ์แล้ว'));

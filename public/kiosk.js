@@ -25,12 +25,12 @@
   const st = {
     stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
     captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], activeSlot: 0, retakeUsed: false,
-    isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, wsOk: false,
+    isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false,
     autoTimer: null, autoSec: 45, frameCache: new Map(), lastKey: 0,
     cfg: {
       standbyHeadline: '', defaultLang: 'th', animationsEnabled: true, countdownSeconds: 3, shotDelayMs: 750,
-      cameraQuality: 'hd', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
-      defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true
+      cameraQuality: 'hd', cameraDeviceId: '', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
+      defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true, stampDate: true
     }
   };
   const CAM_RES = { sd: [960, 540], hd: [1280, 720], fhd: [1920, 1080] };
@@ -113,6 +113,18 @@
     if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
     $('cam-video').srcObject = null;
   }
+  async function reportCameras() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices
+        .filter((d) => d.kind === 'videoinput' && d.deviceId)
+        .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ('Camera ' + (i + 1)) }));
+      if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+        st.ws.send(JSON.stringify({ type: 'KIOSK_CAMERAS', payload: { cameras } }));
+      }
+    } catch (_e) {}
+  }
   async function startCamera() {
     if (st.demo) {
       $('cam-fallback').classList.add('hidden'); $('cam-video').classList.add('hidden');
@@ -136,12 +148,23 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('cam-fallback').classList.remove('hidden'); return; }
     try {
       const [rw, rh] = CAM_RES[st.cfg.cameraQuality] || CAM_RES.hd;
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: rw }, height: { ideal: rh }, facingMode: 'user' }, audio: false });
+      const fallbackConstraints = { video: { width: { ideal: rw }, height: { ideal: rh }, facingMode: 'user' }, audio: false };
+      let stream;
+      if (st.cfg.cameraDeviceId) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: st.cfg.cameraDeviceId }, width: { ideal: rw }, height: { ideal: rh } }, audio: false });
+        } catch (_devErr) {
+          stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+        }
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+      }
       if (st.stage === 'STANDBY') { stream.getTracks().forEach((t) => t.stop()); return; }
       st.stream = stream; $('cam-video').srcObject = stream;
       $('cam-video').style.transform = st.cfg.cameraMirror === false ? 'none' : 'scaleX(-1)';
       $('cam-video').classList.remove('hidden'); $('demo-canvas').classList.add('hidden'); $('cam-fallback').classList.add('hidden');
       await $('cam-video').play().catch(() => {});
+      reportCameras();
     } catch (_e) { $('cam-fallback').classList.remove('hidden'); }
   }
   function enterCaptureStage() {
@@ -186,7 +209,7 @@
           if (st.runId !== runId) return;
           const numEl = $('countdown-num'); numEl.textContent = String(c);
           numEl.style.animation = 'none'; void numEl.offsetWidth; numEl.style.animation = '';
-          tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22); await sleep(850);
+          tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22); await sleep(1000);
         }
         if (st.runId !== runId) return;
         $('countdown-box').classList.add('hidden'); playShutter();
@@ -224,6 +247,22 @@
     });
     const fi = await loadFrameImg(frameUrl(frame));
     if (fi) ctx.drawImage(fi, 0, 0, cv.width, cv.height);
+    if (st.cfg.stampDate !== false) {
+      const now = new Date();
+      const label = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+      const fs = Math.max(8, Math.round(22 * scale));
+      ctx.save();
+      ctx.globalAlpha = 0.82;
+      ctx.font = `bold ${fs}px Consolas, "Courier New", monospace`;
+      ctx.textAlign = 'right';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(1.5, 4 * scale);
+      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = '#2c2420';
+      ctx.strokeText(label, 1186 * scale, 1720 * scale);
+      ctx.fillText(label, 1186 * scale, 1720 * scale);
+      ctx.restore();
+    }
   }
   function renderStudio() {
     if (!st.frames.some((f) => f.id === st.frameId) && st.frames[0]) st.frameId = st.frames[0].id;
@@ -362,7 +401,7 @@
     if (d.eventName) $('standby-event').textContent = d.eventName;
     if (d.lastCompletedSession) st.lastSession = d.lastCompletedSession;
     if (d.state === 'STANDBY') { if (st.stage !== 'STANDBY') enterStandby(); }
-    else if (d.state === 'UNLOCKED') enterUnlocked(d.activeSession);
+    else if (d.state === 'UNLOCKED' || d.state === 'CAPTURING') enterUnlocked(d.activeSession);
     else if (d.state === 'RESULT') enterResultStage(d.lastCompletedSession || d.activeSession, null, d.remainingSeconds);
   }
   async function fetchState() { try { const r = await fetch('/api/state', { cache: 'no-store' }); if (r.ok) applyState(await r.json()); } catch (_e) {} }
@@ -374,7 +413,8 @@
   }
   function connectWs() {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?role=kiosk');
-    ws.onopen = () => { st.wsOk = true; $('conn-status').className = 'conn-status ok'; $('conn-text').textContent = I18n.t('wsConnected'); fetchState(); fetchFrames(); };
+    st.ws = ws;
+    ws.onopen = () => { st.wsOk = true; $('conn-status').className = 'conn-status ok'; $('conn-text').textContent = I18n.t('wsConnected'); fetchState(); fetchFrames(); reportCameras(); };
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch (_e) { return; }
       const p = m.payload || m;
@@ -382,9 +422,19 @@
       else if (m.type === 'UNLOCKED') enterUnlocked(p.session || p);
       else if (m.type === 'FORCE_RESET') enterStandby();
       else if (m.type === 'FRAMES_UPDATED') fetchFrames();
-      else if (m.type === 'SETTINGS_UPDATED') { applyState(p.settings || p); if (st.stage === 'SELECT_FILTER') renderStudio(); }
+      else if (m.type === 'SETTINGS_UPDATED') {
+        const prevCam = st.cfg.cameraDeviceId, prevQual = st.cfg.cameraQuality;
+        applyState(p.settings || p);
+        if (st.stage === 'SELECT_FILTER') renderStudio();
+        if (st.stage === 'CAPTURE' && !st.isCapturing && !st.demo && (st.cfg.cameraDeviceId !== prevCam || st.cfg.cameraQuality !== prevQual)) {
+          stopCamera(); startCamera();
+        }
+      }
     };
-    ws.onclose = () => { st.wsOk = false; $('conn-status').className = 'conn-status err'; $('conn-text').textContent = I18n.t('wsConnecting'); setTimeout(connectWs, 2500); };
+    ws.onclose = () => { if (st.ws === ws) st.ws = null; st.wsOk = false; $('conn-status').className = 'conn-status err'; $('conn-text').textContent = I18n.t('wsConnecting'); setTimeout(connectWs, 2500); };
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', reportCameras);
   }
 
   I18n.LANGS.forEach((l) => {

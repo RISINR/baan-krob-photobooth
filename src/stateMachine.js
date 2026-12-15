@@ -64,7 +64,7 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
       return { ok: true, state, session: { ...activeSession } };
     },
     startCapturing(sessionId) {
-      requireActive(sessionId, [STATES.UNLOCKED], `ไม่สามารถเริ่มถ่ายได้ในสถานะ ${state}`);
+      requireActive(sessionId, [STATES.UNLOCKED, STATES.CAPTURING], `ไม่สามารถเริ่มถ่ายได้ในสถานะ ${state}`);
       state = STATES.CAPTURING;
       activeSession = { ...activeSession, status: STATES.CAPTURING };
       startIdleTimer(idleSec);

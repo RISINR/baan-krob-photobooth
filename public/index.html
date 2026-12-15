@@ -60,7 +60,7 @@
         <div class="cam-wrap">
           <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
           <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
-          <div class="cam-guide"></div>
+          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
           <div class="cam-fallback hidden" id="cam-fallback">
             <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
             <button type="button" class="btn btn-primary btn-xl" id="btn-demo-cam" data-i18n="demoBtn">เปิดกล้องจำลอง (Demo)</button>
