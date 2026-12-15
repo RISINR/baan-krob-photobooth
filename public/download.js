@@ -9,6 +9,13 @@
     const info = I18n.getLangInfo();
     $('dl-lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
     $('dl-lang-code').textContent = info.short;
+    document.querySelectorAll('#dl-lang-grid .btn').forEach((b) => {
+      const active = b.dataset.lang === info.code;
+      b.classList.toggle('selected', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      const chk = b.querySelector('.dl-lang-check');
+      if (chk) chk.textContent = active ? '✓' : '';
+    });
     if (currentSession) {
       $('dl-time').textContent = currentSession.createdAt ? new Date(currentSession.createdAt).toLocaleString(info.locale || 'th-TH') : '';
       renderRawLinks(currentSession);
@@ -31,8 +38,8 @@
   async function init() {
     I18n.LANGS.forEach((l) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'btn';
-      b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span>';
+      b.type = 'button'; b.className = 'btn'; b.dataset.lang = l.code;
+      b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span><span class="dl-lang-check" aria-hidden="true"></span>';
       b.onclick = () => { I18n.setLang(l.code); applyLang(); $('dl-lang-modal').classList.add('hidden'); };
       $('dl-lang-grid').appendChild(b);
     });

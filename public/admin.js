@@ -510,6 +510,21 @@
       $('sm-photo').src = s.photoUrl || ''; $('sm-dl-photo').href = `/api/sessions/${encodeURIComponent(s.id)}/download/photo`;
       $('sm-gif-fig').classList.toggle('hidden', !s.gifUrl); $('sm-dl-gif').classList.toggle('hidden', !s.gifUrl);
       if (s.gifUrl) { $('sm-gif').src = s.gifUrl; $('sm-dl-gif').href = `/api/sessions/${encodeURIComponent(s.id)}/download/gif`; }
+      const hasRaw = (Array.isArray(s.rawUrls) && s.rawUrls.length > 0) || (Array.isArray(s.rawFilenames) && s.rawFilenames.length > 0);
+      $('sm-raw-section').classList.toggle('hidden', !hasRaw);
+      const rawLinks = $('sm-raw-links');
+      rawLinks.innerHTML = '';
+      if (hasRaw) {
+        const sid = encodeURIComponent(s.id);
+        for (let i = 1; i <= 4; i += 1) {
+          const a = document.createElement('a');
+          a.className = 'btn btn-sm';
+          a.href = `/api/sessions/${sid}/download/raw${i}`;
+          a.setAttribute('download', '');
+          a.textContent = `ช็อต ${i}`;
+          rawLinks.appendChild(a);
+        }
+      }
       $('session-modal').classList.remove('hidden'); document.body.classList.add('modal-open');
     });
     document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => { $(n.dataset.close).classList.add('hidden'); document.body.classList.remove('modal-open'); }));

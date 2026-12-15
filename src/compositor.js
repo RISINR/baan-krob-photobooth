@@ -32,11 +32,17 @@ function applyFilter(pipeline, filterId, tuning = {}) {
   return out;
 }
 
-function buildDateStampSvg() {
+function buildDateStampSvg(layoutId = '4-grid') {
   const d = new Date();
   const label = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  const font = "'Consolas','Courier New',monospace";
+  const textEls = layoutId === 'dual-strip'
+    ? [310, 930]
+      .map((x) => `<text x="${x}" y="1714" text-anchor="middle" font-family="${font}" font-size="16" font-weight="bold" letter-spacing="1.5" fill="#2c2420" stroke="#ffffff" stroke-width="3" paint-order="stroke" opacity="0.82">${label}</text>`)
+      .join('\n    ')
+    : `<text x="1140" y="1703" text-anchor="end" font-family="${font}" font-size="19" font-weight="bold" letter-spacing="1.5" fill="#2c2420" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" opacity="0.82">${label}</text>`;
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}">
-    <text x="1186" y="1720" text-anchor="end" font-family="'Consolas','Courier New',monospace" font-size="22" font-weight="bold" letter-spacing="2" fill="#2c2420" stroke="#ffffff" stroke-width="4" paint-order="stroke" opacity="0.82">${label}</text>
+    ${textEls}
   </svg>`);
 }
 
@@ -62,7 +68,7 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
     if (meta.width !== CANVAS_WIDTH || meta.height !== CANVAS_HEIGHT) fp = fp.resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' });
     composites.push({ input: await fp.png().toBuffer(), left: 0, top: 0, blend: 'over' });
   }
-  if (stampDate) composites.push({ input: buildDateStampSvg(), left: 0, top: 0, blend: 'over' });
+  if (stampDate) composites.push({ input: buildDateStampSvg(layoutId), left: 0, top: 0, blend: 'over' });
   ensureDir(outputPath);
   await sharp({ create: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4, background: '#ffffff' } })
     .composite(composites).withMetadata({ density: DPI }).png().toFile(outputPath);
@@ -136,5 +142,5 @@ async function generateCalibrationSheet(outputPath) {
 
 module.exports = {
   CANVAS_WIDTH, CANVAS_HEIGHT, DPI, LAYOUTS,
-  compositeA6, generateGif, generateThumbnail, validateFramePng, generateCalibrationSheet
+  buildDateStampSvg, compositeA6, generateGif, generateThumbnail, validateFramePng, generateCalibrationSheet
 };

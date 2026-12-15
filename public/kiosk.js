@@ -27,10 +27,12 @@
     captureMode: '6-pick-4', shots: [], picked: [0, 1, 2, 3], activeSlot: 0, retakeUsed: false,
     isCapturing: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false,
     autoTimer: null, autoSec: 45, frameCache: new Map(), lastKey: 0,
+    setupToken: '', setupStream: null, setupDemoRaf: 0, setupSnapMode: false,
     cfg: {
       standbyHeadline: '', defaultLang: 'th', animationsEnabled: true, countdownSeconds: 3, shotDelayMs: 750,
       cameraQuality: 'hd', cameraDeviceId: '', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
-      defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true, stampDate: true
+      defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true, stampDate: true,
+      price1Copy: 100, price2Copies: 150, priceDigital: 60
     }
   };
   const CAM_RES = { sd: [960, 540], hd: [1280, 720], fhd: [1920, 1080] };
@@ -59,15 +61,35 @@
   const frameUrl = (f) => (f && (f.url || (f.filename ? '/media/frames/' + encodeURIComponent(f.filename) : ''))) || '';
   const curFrame = () => st.frames.find((f) => f.id === st.frameId) || st.frames[0] || null;
   const curFilter = () => FILTERS.find((f) => f.id === st.filterId) || FILTERS[0];
-  const buildFilterCss = () => {
-    const b = st.cfg.filterBrightness ?? 1.03, c = st.cfg.filterContrast ?? 1.0, s = st.cfg.filterSaturation ?? 1.06;
-    if (st.filterId === 'soft-glow') return `brightness(${(b * 1.06).toFixed(2)}) contrast(${(0.95 * c).toFixed(2)}) saturate(${s})`;
-    if (st.filterId === 'zine-bw') return `grayscale(1) brightness(${b}) contrast(${(1.45 * c).toFixed(2)})`;
-    if (st.filterId === 'vintage') return `sepia(0.32) brightness(${b}) contrast(${(1.06 * c).toFixed(2)}) saturate(${(s * 0.77).toFixed(2)})`;
+  const buildFilterCss = (filterId = st.filterId, cfg = st.cfg) => {
+    const b = cfg.filterBrightness ?? 1.03, c = cfg.filterContrast ?? 1.0, s = cfg.filterSaturation ?? 1.06;
+    if (filterId === 'soft-glow') return `brightness(${(b * 1.06).toFixed(2)}) contrast(${(0.95 * c).toFixed(2)}) saturate(${s})`;
+    if (filterId === 'zine-bw') return `grayscale(1) brightness(${b}) contrast(${(1.45 * c).toFixed(2)})`;
+    if (filterId === 'vintage') return `sepia(0.32) brightness(${b}) contrast(${(1.06 * c).toFixed(2)}) saturate(${(s * 0.77).toFixed(2)})`;
     return `brightness(${b}) contrast(${c}) saturate(${s})`;
   };
   const copiesText = (c) => (Number(c) <= 0 ? I18n.t('copiesDigital') : I18n.t('copiesPrint', { n: c }));
 
+  function renderLangButtons() {
+    const cur = I18n.getLang();
+    $('lang-grid').querySelectorAll('.lang-card').forEach((b) => {
+      const sel = b.dataset.lang === cur;
+      b.classList.toggle('selected', sel);
+      b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+    });
+  }
+  function renderStandbyPrices() {
+    const box = $('standby-prices');
+    if (!box) return;
+    const items = [
+      { key: 'price1Copy', val: Number(st.cfg.price1Copy) },
+      { key: 'price2Copies', val: Number(st.cfg.price2Copies) },
+      { key: 'priceDigital', val: Number(st.cfg.priceDigital) }
+    ].filter((p) => Number.isFinite(p.val) && p.val > 0);
+    if (!items.length) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    box.innerHTML = items.map((p) => `<span class="pill price-pill">${I18n.t(p.key, { price: p.val })}</span>`).join('');
+    box.classList.remove('hidden');
+  }
   function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
     if (st.cfg.standbyHeadline) { const sb = document.querySelector('.status-banner [data-i18n="standbyTitle"]'); if (sb) sb.textContent = st.cfg.standbyHeadline; }
@@ -75,6 +97,8 @@
     $('lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
     $('lang-code').textContent = info.short;
     $('conn-text').textContent = I18n.t(st.wsOk ? 'wsConnected' : 'wsConnecting');
+    renderLangButtons();
+    renderStandbyPrices();
     if (st.session) {
       const ct = copiesText(st.session.copies);
       $('capture-copies-pill').textContent = ct; $('studio-copies-pill').textContent = ct;
@@ -87,19 +111,59 @@
     Object.keys(stages).forEach((k) => stages[k].classList.toggle('active', k === name));
     $('btn-lang').classList.toggle('hidden', name === 'CAPTURE' || name === 'RESULT');
   }
+  function buildSampleArtUri(cardIdx, layout) {
+    const palettes = [
+      ['#ffe5ec', '#ffb3c6', '#ff8fab', '#3d2c2e'],
+      ['#fff3d6', '#ffd166', '#f4a261', '#2c211b'],
+      ['#e2f5ee', '#7ee0c6', '#56cfe1', '#1f2d2b']
+    ];
+    const slots = LAYOUT_SLOTS[layout === 'dual-strip' ? 'dual-strip' : '4-grid'];
+    const scenes = slots.map((slot, i) => {
+      const pal = palettes[(cardIdx + slot.s + i) % palettes.length];
+      const cx = slot.x + slot.w / 2;
+      const cy = slot.y + slot.h * 0.56;
+      const r = Math.min(slot.w, slot.h) * 0.25;
+      const acc = slot.s === 0
+        ? `<text x="${slot.x + slot.w * 0.16}" y="${slot.y + slot.h * 0.22}" font-size="${Math.round(r * 0.45)}" fill="${pal[2]}">✦</text>`
+        : slot.s === 1
+          ? `<circle cx="${cx - r * 0.35}" cy="${cy - r * 0.12}" r="${Math.round(r * 0.22)}" fill="none" stroke="${pal[3]}" stroke-width="8"/><circle cx="${cx + r * 0.35}" cy="${cy - r * 0.12}" r="${Math.round(r * 0.22)}" fill="none" stroke="${pal[3]}" stroke-width="8"/><line x1="${cx - r * 0.13}" y1="${cy - r * 0.12}" x2="${cx + r * 0.13}" y2="${cy - r * 0.12}" stroke="${pal[3]}" stroke-width="7"/>`
+          : slot.s === 2
+            ? `<text x="${slot.x + slot.w * 0.78}" y="${slot.y + slot.h * 0.24}" font-size="${Math.round(r * 0.5)}" fill="${pal[2]}">♥</text>`
+            : `<text x="${slot.x + slot.w * 0.15}" y="${slot.y + slot.h * 0.23}" font-size="${Math.round(r * 0.44)}" fill="${pal[2]}">★</text>`;
+      return `<g>
+        <rect x="${slot.x}" y="${slot.y}" width="${slot.w}" height="${slot.h}" fill="${pal[0]}"/>
+        <circle cx="${slot.x + slot.w * 0.82}" cy="${slot.y + slot.h * 0.22}" r="${Math.round(r * 0.48)}" fill="${pal[1]}" opacity="0.55"/>
+        <path d="M${cx - r * 1.15} ${slot.y + slot.h} Q${cx} ${cy + r * 0.45} ${cx + r * 1.15} ${slot.y + slot.h} Z" fill="${pal[2]}"/>
+        <circle cx="${cx}" cy="${cy - r * 0.15}" r="${r}" fill="#fff7ed" stroke="${pal[3]}" stroke-width="7"/>
+        <circle cx="${cx - r * 0.34}" cy="${cy - r * 0.2}" r="${Math.max(6, Math.round(r * 0.1))}" fill="${pal[3]}"/>
+        <circle cx="${cx + r * 0.34}" cy="${cy - r * 0.2}" r="${Math.max(6, Math.round(r * 0.1))}" fill="${pal[3]}"/>
+        <circle cx="${cx - r * 0.5}" cy="${cy + r * 0.04}" r="${Math.round(r * 0.14)}" fill="${pal[1]}" opacity="0.8"/>
+        <circle cx="${cx + r * 0.5}" cy="${cy + r * 0.04}" r="${Math.round(r * 0.14)}" fill="${pal[1]}" opacity="0.8"/>
+        <path d="M${cx - r * 0.26} ${cy + r * 0.15} Q${cx} ${cy + r * 0.42} ${cx + r * 0.26} ${cy + r * 0.15}" fill="none" stroke="${pal[3]}" stroke-width="7" stroke-linecap="round"/>
+        ${acc}
+      </g>`;
+    }).join('');
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1748">${scenes}</svg>`);
+  }
   function renderStandbyShowcase() {
     const box = $('standby-showcase');
     const items = st.frames.slice(0, 3);
     if (!items.length) {
-      box.innerHTML = '<div class="polaroid p1 checkerboard"></div>';
+      box.innerHTML = '';
+      const card = document.createElement('div');
+      card.className = 'polaroid p1';
+      card.innerHTML = '<div class="polaroid-inner"><img class="polaroid-art" alt=""></div>';
+      card.querySelector('.polaroid-art').src = buildSampleArtUri(0, '4-grid');
+      box.appendChild(card);
       return;
     }
     box.innerHTML = '';
     items.forEach((f, idx) => {
       const card = document.createElement('div');
-      card.className = 'polaroid p' + idx + ' checkerboard';
-      card.innerHTML = '<img alt="">';
-      card.querySelector('img').src = frameUrl(f);
+      card.className = 'polaroid p' + idx;
+      card.innerHTML = '<div class="polaroid-inner"><img class="polaroid-art" alt=""><img class="polaroid-frame" alt=""></div>';
+      card.querySelector('.polaroid-art').src = buildSampleArtUri(idx, f.layout);
+      card.querySelector('.polaroid-frame').src = frameUrl(f);
       box.appendChild(card);
     });
   }
@@ -125,23 +189,27 @@
       }
     } catch (_e) {}
   }
+  function drawDemoLoop(cv, onFrameId) {
+    const ctx = cv.getContext('2d'), t0 = performance.now();
+    const draw = (now) => {
+      const t = (now - t0) / 1000, w = cv.width, h = cv.height, dx = Math.sin(t) * 20;
+      ctx.fillStyle = '#24242b'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#383844'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.45, 130, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.43, 88, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.beginPath();
+      ctx.arc(w / 2 - 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.arc(w / 2 + 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 6; ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.44, 34, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+      onFrameId(requestAnimationFrame(draw));
+    };
+    onFrameId(requestAnimationFrame(draw));
+  }
   async function startCamera() {
     if (st.demo) {
       $('cam-fallback').classList.add('hidden'); $('cam-video').classList.add('hidden');
-      const cv = $('demo-canvas'), ctx = cv.getContext('2d'), t0 = performance.now();
+      const cv = $('demo-canvas');
       cv.classList.remove('hidden');
       if (st.demoRaf) cancelAnimationFrame(st.demoRaf);
-      const draw = (now) => {
-        const t = (now - t0) / 1000, w = cv.width, h = cv.height, dx = Math.sin(t) * 20;
-        ctx.fillStyle = '#24242b'; ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#383844'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.45, 130, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.43, 88, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#111'; ctx.beginPath();
-        ctx.arc(w / 2 - 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.arc(w / 2 + 28 + dx, h * 0.41, 9, 0, Math.PI * 2); ctx.fill();
-        ctx.lineWidth = 6; ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.arc(w / 2 + dx, h * 0.44, 34, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
-        st.demoRaf = requestAnimationFrame(draw);
-      };
-      st.demoRaf = requestAnimationFrame(draw);
+      drawDemoLoop(cv, (id) => { st.demoRaf = id; });
       return;
     }
     if (st.stream) return;
@@ -250,17 +318,29 @@
     if (st.cfg.stampDate !== false) {
       const now = new Date();
       const label = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
-      const fs = Math.max(8, Math.round(22 * scale));
+      const layoutId = frame && frame.layout === 'dual-strip' ? 'dual-strip' : '4-grid';
       ctx.save();
       ctx.globalAlpha = 0.82;
-      ctx.font = `bold ${fs}px Consolas, "Courier New", monospace`;
-      ctx.textAlign = 'right';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(1.5, 4 * scale);
       ctx.strokeStyle = '#ffffff';
       ctx.fillStyle = '#2c2420';
-      ctx.strokeText(label, 1186 * scale, 1720 * scale);
-      ctx.fillText(label, 1186 * scale, 1720 * scale);
+      if (layoutId === 'dual-strip') {
+        const fs = Math.max(7, Math.round(16 * scale));
+        ctx.font = `bold ${fs}px Consolas, "Courier New", monospace`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = Math.max(1.2, 3 * scale);
+        [310, 930].forEach((x) => {
+          ctx.strokeText(label, x * scale, 1714 * scale);
+          ctx.fillText(label, x * scale, 1714 * scale);
+        });
+      } else {
+        const fs = Math.max(8, Math.round(19 * scale));
+        ctx.font = `bold ${fs}px Consolas, "Courier New", monospace`;
+        ctx.textAlign = 'right';
+        ctx.lineWidth = Math.max(1.5, 3.5 * scale);
+        ctx.strokeText(label, 1140 * scale, 1703 * scale);
+        ctx.fillText(label, 1140 * scale, 1703 * scale);
+      }
       ctx.restore();
     }
   }
@@ -296,6 +376,7 @@
       st.shots.forEach((s, idx) => {
         const pos = st.picked.indexOf(idx), btn = document.createElement('button');
         btn.type = 'button'; btn.className = 'pick-item' + (pos >= 0 ? ' picked' : '');
+        btn.setAttribute('aria-label', 'Shot ' + (idx + 1));
         btn.innerHTML = '<img alt="">' + (pos >= 0 ? '<span class="pick-badge">' + (pos + 1) + '</span>' : '');
         btn.querySelector('img').src = s.url;
         btn.onclick = () => {
@@ -350,6 +431,7 @@
     const hasWifi = Boolean(s.wifiQrDataUrl && s.wifiSsid);
     $('wifi-qr-card').classList.toggle('hidden', !hasWifi);
     $('result-dl-step').classList.toggle('hidden', !hasWifi);
+    $('result-wifi-remind').classList.toggle('hidden', hasWifi);
     if (hasWifi) { $('result-wifi-qr').src = s.wifiQrDataUrl; $('result-wifi-label').textContent = I18n.t('wifiStep1', { ssid: s.wifiSsid }); }
     const copies = Number(s.copiesRequested != null ? s.copiesRequested : (s.printCount || 0));
     let msg = I18n.t('printDigital');
@@ -426,7 +508,7 @@
         const prevCam = st.cfg.cameraDeviceId, prevQual = st.cfg.cameraQuality;
         applyState(p.settings || p);
         if (st.stage === 'SELECT_FILTER') renderStudio();
-        if (st.stage === 'CAPTURE' && !st.isCapturing && !st.demo && (st.cfg.cameraDeviceId !== prevCam || st.cfg.cameraQuality !== prevQual)) {
+        if (st.stage === 'CAPTURE' && !st.isCapturing && !st.demo && $('booth-setup-modal').classList.contains('hidden') && (st.cfg.cameraDeviceId !== prevCam || st.cfg.cameraQuality !== prevQual)) {
           stopCamera(); startCamera();
         }
       }
@@ -434,18 +516,349 @@
     ws.onclose = () => { if (st.ws === ws) st.ws = null; st.wsOk = false; $('conn-status').className = 'conn-status err'; $('conn-text').textContent = I18n.t('wsConnecting'); setTimeout(connectWs, 2500); };
   }
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-    navigator.mediaDevices.addEventListener('devicechange', reportCameras);
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      reportCameras();
+      if (!$('booth-setup-modal').classList.contains('hidden')) refreshSetupCameras();
+    });
+  }
+
+  let secretTaps = [];
+  let pinBuffer = '';
+  const setupDraft = {
+    cameraDeviceId: '', cameraQuality: 'hd', cameraMirror: true,
+    defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06
+  };
+  const isSetupBusy = () => st.isCapturing || !$('processing-overlay').classList.contains('hidden');
+  const isSetupModalOpen = () => !$('setup-pin-modal').classList.contains('hidden') || !$('booth-setup-modal').classList.contains('hidden');
+
+  function renderPinDisplay() {
+    const el = $('setup-pin-display');
+    el.textContent = pinBuffer ? '●'.repeat(pinBuffer.length) : 'ใส่รหัส PIN';
+    el.classList.toggle('is-empty', !pinBuffer);
+    $('setup-pin-confirm').disabled = pinBuffer.length < 4;
+  }
+  function openSetupPinModal() {
+    if (isSetupBusy() || isSetupModalOpen()) return;
+    pinBuffer = '';
+    $('setup-pin-err').classList.add('hidden');
+    $('setup-pin-err').textContent = '';
+    renderPinDisplay();
+    $('setup-pin-modal').classList.remove('hidden');
+  }
+  function closeSetupPinModal() {
+    pinBuffer = '';
+    $('setup-pin-err').classList.add('hidden');
+    $('setup-pin-modal').classList.add('hidden');
+  }
+  function onSecretTap() {
+    if (isSetupBusy() || isSetupModalOpen()) return;
+    const now = Date.now();
+    secretTaps = secretTaps.filter((t) => now - t <= 2500);
+    secretTaps.push(now);
+    if (secretTaps.length >= 5) {
+      secretTaps = [];
+      openSetupPinModal();
+    }
+  }
+  async function submitSetupPin() {
+    if (pinBuffer.length < 4) return;
+    const btn = $('setup-pin-confirm');
+    btn.disabled = true;
+    $('setup-pin-err').classList.add('hidden');
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinBuffer })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.token) {
+        $('setup-pin-err').textContent = data.error || 'รหัส PIN ไม่ถูกต้อง';
+        $('setup-pin-err').classList.remove('hidden');
+        pinBuffer = '';
+        renderPinDisplay();
+        return;
+      }
+      st.setupToken = data.token;
+      closeSetupPinModal();
+      openBoothSetupModal();
+    } catch (_e) {
+      $('setup-pin-err').textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ';
+      $('setup-pin-err').classList.remove('hidden');
+    } finally {
+      btn.disabled = pinBuffer.length < 4;
+    }
+  }
+
+  function stopSetupCamera() {
+    if (st.setupDemoRaf) { cancelAnimationFrame(st.setupDemoRaf); st.setupDemoRaf = 0; }
+    if (st.setupStream) { st.setupStream.getTracks().forEach((t) => t.stop()); st.setupStream = null; }
+    $('setup-video').srcObject = null;
+  }
+  function setSetupStatus(msg, isErr) {
+    const el = $('setup-status');
+    el.textContent = msg || '';
+    el.classList.toggle('err', Boolean(isErr));
+  }
+  function applySetupPreviewStyles() {
+    const tf = setupDraft.cameraMirror ? 'scaleX(-1)' : 'none';
+    const css = buildFilterCss(setupDraft.defaultFilter, setupDraft);
+    $('setup-video').style.transform = tf;
+    $('setup-video').style.filter = css;
+    $('setup-demo-canvas').style.transform = tf;
+    $('setup-demo-canvas').style.filter = css;
+  }
+  function setSetupSnapMode(on) {
+    st.setupSnapMode = Boolean(on);
+    const hasDemo = !st.setupStream;
+    $('setup-snap-img').classList.toggle('hidden', !st.setupSnapMode);
+    $('setup-video').classList.toggle('hidden', st.setupSnapMode || hasDemo);
+    $('setup-demo-canvas').classList.toggle('hidden', st.setupSnapMode || !hasDemo);
+    $('setup-test-snap').textContent = st.setupSnapMode ? 'กลับดูกล้องสด' : 'ถ่ายเทสต์ 1 ช็อต';
+    if (!st.setupSnapMode) $('setup-snap-img').removeAttribute('src');
+  }
+  function renderSetupFilters() {
+    const row = $('setup-filter-row');
+    row.innerHTML = '';
+    FILTERS.forEach((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn' + (f.id === setupDraft.defaultFilter ? ' btn-primary' : '');
+      b.textContent = I18n.t(f.key);
+      b.onclick = () => {
+        setupDraft.defaultFilter = f.id;
+        renderSetupFilters();
+        applySetupPreviewStyles();
+      };
+      row.appendChild(b);
+    });
+  }
+  function renderSetupControls() {
+    $('setup-cam-quality').value = setupDraft.cameraQuality || 'hd';
+    $('setup-cam-mirror').checked = Boolean(setupDraft.cameraMirror);
+    $('setup-brightness').value = String(setupDraft.filterBrightness);
+    $('setup-contrast').value = String(setupDraft.filterContrast);
+    $('setup-saturation').value = String(setupDraft.filterSaturation);
+    $('setup-brightness-val').textContent = Number(setupDraft.filterBrightness).toFixed(2);
+    $('setup-contrast-val').textContent = Number(setupDraft.filterContrast).toFixed(2);
+    $('setup-saturation-val').textContent = Number(setupDraft.filterSaturation).toFixed(2);
+    renderSetupFilters();
+    applySetupPreviewStyles();
+  }
+  async function refreshSetupCameras() {
+    const sel = $('setup-cam-device');
+    let cams = [];
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        cams = devices
+          .filter((d) => d.kind === 'videoinput' && d.deviceId)
+          .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ('Camera ' + (i + 1)) }));
+      } catch (_e) {}
+    }
+    sel.innerHTML = '';
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = 'อัตโนมัติ (กล้องเริ่มต้น)';
+    sel.appendChild(defOpt);
+    cams.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c.deviceId;
+      opt.textContent = c.label;
+      sel.appendChild(opt);
+    });
+    if (setupDraft.cameraDeviceId && !cams.some((c) => c.deviceId === setupDraft.cameraDeviceId)) {
+      const savedOpt = document.createElement('option');
+      savedOpt.value = setupDraft.cameraDeviceId;
+      savedOpt.textContent = setupDraft.cameraDeviceId + ' (ที่บันทึกไว้)';
+      sel.appendChild(savedOpt);
+    }
+    sel.value = setupDraft.cameraDeviceId || '';
+    reportCameras();
+  }
+  function showSetupDemo(metaLabel) {
+    stopSetupCamera();
+    const cv = $('setup-demo-canvas');
+    drawDemoLoop(cv, (id) => { st.setupDemoRaf = id; });
+    $('setup-cam-meta').textContent = metaLabel;
+    setSetupSnapMode(false);
+    applySetupPreviewStyles();
+  }
+  async function startSetupCamera() {
+    stopSetupCamera();
+    setSetupStatus('');
+    if (st.demo || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showSetupDemo('Demo Mode • 1280×720');
+      return;
+    }
+    $('setup-cam-meta').textContent = 'กำลังเปิดกล้อง...';
+    const [rw, rh] = CAM_RES[setupDraft.cameraQuality] || CAM_RES.hd;
+    const fallbackConstraints = { video: { width: { ideal: rw }, height: { ideal: rh }, facingMode: 'user' }, audio: false };
+    try {
+      let stream;
+      if (setupDraft.cameraDeviceId) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: setupDraft.cameraDeviceId }, width: { ideal: rw }, height: { ideal: rh } },
+            audio: false
+          });
+        } catch (_devErr) {
+          stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+        }
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+      }
+      if ($('booth-setup-modal').classList.contains('hidden')) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      st.setupStream = stream;
+      const vid = $('setup-video');
+      vid.srcObject = stream;
+      const updateMeta = () => {
+        const track = stream.getVideoTracks()[0];
+        const lbl = (track && track.label) || 'Webcam';
+        const res = vid.videoWidth && vid.videoHeight ? `${vid.videoWidth}×${vid.videoHeight}` : `${rw}×${rh}`;
+        $('setup-cam-meta').textContent = `${res} • ${lbl}`;
+      };
+      vid.onloadedmetadata = updateMeta;
+      await vid.play().catch(() => {});
+      updateMeta();
+      setSetupSnapMode(false);
+      applySetupPreviewStyles();
+      refreshSetupCameras();
+    } catch (_e) {
+      showSetupDemo('โหมดจำลอง (ไม่พบกล้องเว็บแคม)');
+    }
+  }
+  function openBoothSetupModal() {
+    if (st.stage === 'CAPTURE' && st.stream) stopCamera();
+    setupDraft.cameraDeviceId = st.cfg.cameraDeviceId || '';
+    setupDraft.cameraQuality = st.cfg.cameraQuality || 'hd';
+    setupDraft.cameraMirror = st.cfg.cameraMirror !== false;
+    setupDraft.defaultFilter = st.cfg.defaultFilter || 'natural';
+    setupDraft.filterBrightness = Number(st.cfg.filterBrightness ?? 1.03);
+    setupDraft.filterContrast = Number(st.cfg.filterContrast ?? 1.0);
+    setupDraft.filterSaturation = Number(st.cfg.filterSaturation ?? 1.06);
+    $('setup-guide-toggle').checked = true;
+    $('setup-guide').classList.remove('hidden');
+    setSetupStatus('');
+    renderSetupControls();
+    $('booth-setup-modal').classList.remove('hidden');
+    refreshSetupCameras();
+    startSetupCamera();
+  }
+  function closeBoothSetupModal() {
+    stopSetupCamera();
+    setSetupSnapMode(false);
+    $('booth-setup-modal').classList.add('hidden');
+    const tok = st.setupToken;
+    st.setupToken = '';
+    if (tok) {
+      fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + tok } }).catch(() => {});
+    }
+    if (st.stage === 'CAPTURE' && !st.isCapturing) startCamera();
+  }
+  function captureSetupTestSnap() {
+    if (st.setupSnapMode) { setSetupSnapMode(false); return; }
+    const useDemo = !st.setupStream;
+    const src = useDemo ? $('setup-demo-canvas') : $('setup-video');
+    const w = (useDemo ? src.width : src.videoWidth) || 1280;
+    const h = (useDemo ? src.height : src.videoHeight) || 720;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (setupDraft.cameraMirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+    ctx.filter = buildFilterCss(setupDraft.defaultFilter, setupDraft);
+    ctx.drawImage(src, 0, 0, w, h);
+    $('setup-snap-img').src = cv.toDataURL('image/jpeg', 0.92);
+    setSetupSnapMode(true);
+  }
+  async function saveBoothSetup() {
+    if (!st.setupToken) { setSetupStatus('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', true); return; }
+    const btn = $('setup-save-btn');
+    btn.disabled = true;
+    setSetupStatus('กำลังบันทึก...');
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + st.setupToken },
+        body: JSON.stringify({
+          cameraDeviceId: setupDraft.cameraDeviceId,
+          cameraQuality: setupDraft.cameraQuality,
+          cameraMirror: setupDraft.cameraMirror,
+          defaultFilter: setupDraft.defaultFilter,
+          filterBrightness: setupDraft.filterBrightness,
+          filterContrast: setupDraft.filterContrast,
+          filterSaturation: setupDraft.filterSaturation
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setSetupStatus(data.error || 'บันทึกไม่สำเร็จ', true);
+        return;
+      }
+      if (data.settings) applyState(data.settings);
+      setSetupStatus('✓ บันทึกแล้วและใช้งานทันที', false);
+    } catch (_e) {
+      setSetupStatus('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ', true);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   I18n.LANGS.forEach((l) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn lang-card';
-    b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span>';
+    b.dataset.lang = l.code;
+    b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span><span class="lang-check" aria-hidden="true">✓</span>';
     b.onclick = () => { I18n.setLang(l.code); applyTranslations(); $('lang-modal').classList.add('hidden'); };
     $('lang-grid').appendChild(b);
   });
-  $('btn-lang').onclick = () => $('lang-modal').classList.remove('hidden');
+  $('btn-lang').onclick = () => { renderLangButtons(); $('lang-modal').classList.remove('hidden'); };
   $('btn-lang-close').onclick = () => $('lang-modal').classList.add('hidden');
   $('lang-modal').onclick = (e) => { if (e.target === $('lang-modal')) $('lang-modal').classList.add('hidden'); };
+  $('secret-hotspot').addEventListener('click', onSecretTap);
+  $('standby-shop').addEventListener('click', onSecretTap);
+  $('setup-pin-keypad').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-key]');
+    if (!btn) return;
+    const k = btn.dataset.key;
+    if (k === 'clear') pinBuffer = '';
+    else if (k === 'back') pinBuffer = pinBuffer.slice(0, -1);
+    else if (/^\d$/.test(k) && pinBuffer.length < 12) pinBuffer += k;
+    $('setup-pin-err').classList.add('hidden');
+    renderPinDisplay();
+  });
+  $('setup-pin-cancel').onclick = closeSetupPinModal;
+  $('setup-pin-modal').onclick = (e) => { if (e.target === $('setup-pin-modal')) closeSetupPinModal(); };
+  $('setup-pin-confirm').onclick = submitSetupPin;
+  $('setup-cam-device').onchange = (e) => { setupDraft.cameraDeviceId = e.target.value; startSetupCamera(); };
+  $('setup-cam-refresh').onclick = () => refreshSetupCameras();
+  $('setup-cam-quality').onchange = (e) => { setupDraft.cameraQuality = e.target.value; startSetupCamera(); };
+  $('setup-cam-mirror').onchange = (e) => { setupDraft.cameraMirror = e.target.checked; applySetupPreviewStyles(); };
+  $('setup-guide-toggle').onchange = (e) => { $('setup-guide').classList.toggle('hidden', !e.target.checked); };
+  [
+    ['setup-brightness', 'filterBrightness', 'setup-brightness-val'],
+    ['setup-contrast', 'filterContrast', 'setup-contrast-val'],
+    ['setup-saturation', 'filterSaturation', 'setup-saturation-val']
+  ].forEach(([id, key, valId]) => {
+    $(id).oninput = (e) => {
+      const v = Number(e.target.value);
+      setupDraft[key] = v;
+      $(valId).textContent = v.toFixed(2);
+      applySetupPreviewStyles();
+    };
+  });
+  $('setup-color-reset').onclick = () => {
+    setupDraft.filterBrightness = 1.03;
+    setupDraft.filterContrast = 1.0;
+    setupDraft.filterSaturation = 1.06;
+    renderSetupControls();
+  };
+  $('setup-test-snap').onclick = captureSetupTestSnap;
+  $('setup-save-btn').onclick = saveBoothSetup;
+  $('setup-close-btn').onclick = closeBoothSetupModal;
+  $('booth-setup-modal').onclick = (e) => { if (e.target === $('booth-setup-modal')) closeBoothSetupModal(); };
+
   $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
   $('btn-start-shoot').onclick = runCaptureSequence;
   $('btn-retake').onclick = () => { st.retakeUsed = true; clearShots(); enterCaptureStage(); };
@@ -458,6 +871,26 @@
     enterStandby();
   };
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key && e.key.toLowerCase() === 's' && !e.repeat) {
+      e.preventDefault();
+      if (!isSetupBusy() && !isSetupModalOpen()) openSetupPinModal();
+      return;
+    }
+    if (!$('setup-pin-modal').classList.contains('hidden')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSetupPinModal(); }
+      else if (/^\d$/.test(e.key) && pinBuffer.length < 12) { e.preventDefault(); pinBuffer += e.key; $('setup-pin-err').classList.add('hidden'); renderPinDisplay(); }
+      else if (e.key === 'Backspace') { e.preventDefault(); pinBuffer = pinBuffer.slice(0, -1); renderPinDisplay(); }
+      else if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); submitSetupPin(); }
+      return;
+    }
+    if (!$('booth-setup-modal').classList.contains('hidden')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeBoothSetupModal(); }
+      return;
+    }
+    if (!$('lang-modal').classList.contains('hidden')) {
+      if (e.key === 'Escape') { e.preventDefault(); $('lang-modal').classList.add('hidden'); }
+      return;
+    }
     if ((e.code !== 'Space' && e.key !== ' ' && e.key !== 'Enter') || e.repeat) return;
     const now = Date.now(); if (now - st.lastKey < 350) return; st.lastKey = now;
     if (st.stage === 'STANDBY') { e.preventDefault(); return; }

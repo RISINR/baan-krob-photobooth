@@ -10,6 +10,7 @@
 </head>
 <body>
   <div class="kiosk-root">
+    <button type="button" class="secret-hotspot" id="secret-hotspot" aria-hidden="true" tabindex="-1"></button>
     <button type="button" class="lang-trigger btn" id="btn-lang" aria-label="Language">
       <span id="lang-flag"></span><span id="lang-code">TH</span>
     </button>
@@ -46,6 +47,7 @@
             <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg><span data-i18n="stepDecorate">2. เลือกกรอบ &amp; โทน</span></span>
             <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg><span data-i18n="stepGet">3. รับภาพ + QR</span></span>
           </div>
+          <div class="standby-prices hidden" id="standby-prices"></div>
         </div>
         <div class="standby-showcase" id="standby-showcase" aria-hidden="true"></div>
       </div>
@@ -60,7 +62,7 @@
         <div class="cam-wrap">
           <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
           <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
-          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
+          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cam-guide-label" data-i18n="camGuideLabel">จัดใบหน้าให้อยู่ในกรอบนี้</span><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
           <div class="cam-fallback hidden" id="cam-fallback">
             <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
             <button type="button" class="btn btn-primary btn-xl" id="btn-demo-cam" data-i18n="demoBtn">เปิดกล้องจำลอง (Demo)</button>
@@ -118,6 +120,7 @@
           <div class="result-side-pane">
             <div class="qr-box">
               <span class="pill" data-i18n="qrBadge">สแกนรับไฟล์ลงมือถือ</span>
+              <div class="wifi-remind-badge hidden" id="result-wifi-remind" data-i18n="wifiRemind">กรุณาเชื่อมต่อ Wi-Fi ของร้านก่อนสแกน QR</div>
               <div class="qr-pair" id="qr-pair">
                 <div class="qr-card hidden" id="wifi-qr-card"><img id="result-wifi-qr" alt="Wi-Fi QR"><span class="qr-step" id="result-wifi-label"></span></div>
                 <div class="qr-card"><img id="result-qr" alt="QR Code"><span class="qr-step hidden" id="result-dl-step" data-i18n="wifiStep2">2. สแกนรับรูป &amp; GIF</span></div>
@@ -133,6 +136,97 @@
 
     <div class="overlay hidden" id="processing-overlay"><div class="modal-card"><div class="dev-anim" aria-hidden="true"><div class="dev-slot"></div><div class="dev-polaroid"><span>◡‿◡</span></div><span class="dev-spark s1">✦</span><span class="dev-spark s2">♥</span></div><p data-i18n="processing">กำลังแต่งรูปและสร้างไฟล์...</p></div></div>
     <div class="overlay hidden" id="lang-modal"><div class="modal-card lang-modal-card"><div class="modal-top"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><button type="button" class="btn btn-sm" id="btn-lang-close" data-i18n="closeBtn">ปิด</button></div><div class="lang-grid" id="lang-grid"></div></div></div>
+    <div class="overlay hidden" id="setup-pin-modal" role="dialog" aria-modal="true" aria-labelledby="setup-pin-title">
+      <div class="modal-card setup-pin-card">
+        <div class="modal-top">
+          <h3 id="setup-pin-title">ตั้งค่ากล้องและสี (Admin PIN)</h3>
+        </div>
+        <div class="setup-pin-display" id="setup-pin-display" aria-live="polite">ใส่รหัส PIN</div>
+        <p class="err-msg hidden" id="setup-pin-err" role="alert"></p>
+        <div class="setup-pin-keypad" id="setup-pin-keypad">
+          <button type="button" class="btn pin-key" data-key="1">1</button>
+          <button type="button" class="btn pin-key" data-key="2">2</button>
+          <button type="button" class="btn pin-key" data-key="3">3</button>
+          <button type="button" class="btn pin-key" data-key="4">4</button>
+          <button type="button" class="btn pin-key" data-key="5">5</button>
+          <button type="button" class="btn pin-key" data-key="6">6</button>
+          <button type="button" class="btn pin-key" data-key="7">7</button>
+          <button type="button" class="btn pin-key" data-key="8">8</button>
+          <button type="button" class="btn pin-key" data-key="9">9</button>
+          <button type="button" class="btn pin-key pin-key-fn" data-key="clear">ล้าง</button>
+          <button type="button" class="btn pin-key" data-key="0">0</button>
+          <button type="button" class="btn pin-key pin-key-fn" data-key="back" aria-label="Backspace">⌫</button>
+        </div>
+        <div class="setup-pin-actions">
+          <button type="button" class="btn" id="setup-pin-cancel">ยกเลิก</button>
+          <button type="button" class="btn btn-primary" id="setup-pin-confirm">ยืนยัน</button>
+        </div>
+      </div>
+    </div>
+    <div class="overlay hidden setup-overlay" id="booth-setup-modal" role="dialog" aria-modal="true" aria-labelledby="booth-setup-title">
+      <div class="modal-card setup-modal-card">
+        <div class="modal-top setup-head">
+          <div class="setup-head-title">
+            <h3 id="booth-setup-title">ตั้งค่ากล้องและปรับสี (Booth Setup)</h3>
+            <span class="pill setup-meta-pill" id="setup-cam-meta">กำลังเชื่อมต่อกล้อง...</span>
+          </div>
+          <button type="button" class="btn btn-sm" id="setup-close-btn">ปิด</button>
+        </div>
+        <div class="setup-body">
+          <div class="setup-preview-col">
+            <div class="setup-cam-box">
+              <video id="setup-video" class="setup-feed" autoplay playsinline muted></video>
+              <canvas id="setup-demo-canvas" class="setup-feed hidden" width="1280" height="720"></canvas>
+              <img id="setup-snap-img" class="setup-feed setup-snap-img hidden" alt="Test snapshot">
+              <div class="cam-guide" id="setup-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
+            </div>
+            <div class="setup-preview-bar">
+              <label class="setup-check"><input type="checkbox" id="setup-guide-toggle" checked><span>แสดงกรอบจัดหน้า</span></label>
+              <button type="button" class="btn btn-sm" id="setup-test-snap">ถ่ายเทสต์ 1 ช็อต</button>
+            </div>
+          </div>
+          <div class="setup-controls-col">
+            <div class="setup-field">
+              <label class="ctrl-label" for="setup-cam-device">อุปกรณ์กล้อง (Camera)</label>
+              <div class="setup-cam-row">
+                <select id="setup-cam-device" class="setup-select"></select>
+                <button type="button" class="btn btn-sm" id="setup-cam-refresh">รีเฟรช</button>
+              </div>
+            </div>
+            <div class="setup-field-grid">
+              <div class="setup-field">
+                <label class="ctrl-label" for="setup-cam-quality">ความละเอียด</label>
+                <select id="setup-cam-quality" class="setup-select">
+                  <option value="sd">SD (960×540)</option>
+                  <option value="hd">HD (1280×720)</option>
+                  <option value="fhd">Full HD (1920×1080)</option>
+                </select>
+              </div>
+              <div class="setup-field setup-field-end">
+                <label class="setup-check setup-check-box"><input type="checkbox" id="setup-cam-mirror"><span>กลับซ้าย-ขวา (Mirror)</span></label>
+              </div>
+            </div>
+            <div class="setup-field">
+              <span class="ctrl-label">ฟิลเตอร์เริ่มต้น / ทดลองสี</span>
+              <div class="setup-filter-row" id="setup-filter-row"></div>
+            </div>
+            <div class="setup-field setup-sliders">
+              <div class="setup-sliders-head">
+                <span class="ctrl-label">ปรับแสง &amp; สีกล้อง</span>
+                <button type="button" class="btn btn-sm" id="setup-color-reset">รีเซ็ตสี</button>
+              </div>
+              <label class="setup-slider-row"><span>ความสว่าง (Brightness)</span><strong id="setup-brightness-val">1.03</strong><input type="range" id="setup-brightness" min="0.7" max="1.4" step="0.01" value="1.03"></label>
+              <label class="setup-slider-row"><span>คอนทราสต์ (Contrast)</span><strong id="setup-contrast-val">1.00</strong><input type="range" id="setup-contrast" min="0.7" max="1.8" step="0.01" value="1.00"></label>
+              <label class="setup-slider-row"><span>ความสดสี (Saturation)</span><strong id="setup-saturation-val">1.06</strong><input type="range" id="setup-saturation" min="0.5" max="1.6" step="0.01" value="1.06"></label>
+            </div>
+            <div class="setup-footer">
+              <span class="setup-status" id="setup-status" role="status"></span>
+              <button type="button" class="btn btn-primary" id="setup-save-btn">บันทึกและใช้ทันที</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="cam-flash" id="cam-flash"></div>
   </div>
   <script src="/i18n.js"></script>

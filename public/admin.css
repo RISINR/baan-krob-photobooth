@@ -76,6 +76,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-bottom: 96px; }
 html, body {
   margin: 0;
   padding: 0;
@@ -833,23 +834,37 @@ select.inp { cursor: pointer; }
   .set-section { grid-template-columns: 1fr; gap: 8px; padding-top: 12px; }
 }
 
+.setup-tip {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--p-border);
+  border-radius: var(--p-r-ctrl);
+  background: var(--p-surface-sub);
+  color: var(--p-muted);
+  font-size: 0.81rem;
+  line-height: 1.5;
+}
+#tab-settings { padding-bottom: 16px; }
 .sticky-save-bar {
   position: sticky;
-  bottom: 14px;
+  bottom: 0;
   z-index: 20;
+  margin-top: 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   background: var(--p-surface);
   border: 1px solid var(--p-border-strong);
+  border-top: 1px solid var(--p-border-strong);
   border-radius: var(--p-r-card);
   box-shadow: var(--p-shadow-md);
 }
 .sticky-save-bar .btn-unlock { width: auto; min-height: 44px; margin: 0; padding: 8px 22px; font-size: 0.94rem; }
 @media (max-width: 899px) {
-  .sticky-save-bar { bottom: 72px; }
+  #tab-settings { padding-bottom: 84px; }
+  .sticky-save-bar { bottom: 62px; }
   .sticky-save-bar .save-note { display: none; }
   .sticky-save-bar .btn-unlock { width: 100%; }
 }
@@ -880,6 +895,10 @@ select.inp { cursor: pointer; }
 .sm-fig figcaption { font-size: 0.78rem; color: var(--p-muted); margin-bottom: 6px; font-weight: 600; }
 .sm-fig img { width: 100%; max-height: 360px; object-fit: contain; margin: 0 auto; }
 @media (max-width: 640px) { .sm-fig img { max-height: 195px; } }
+.sm-raw-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--p-border); }
+.sm-raw-label { font-size: 0.8rem; font-weight: 600; color: var(--p-muted); margin-bottom: 8px; }
+.sm-raw-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 540px) { .sm-raw-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sm-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .sm-foot > * { flex: 1 1 130px; }
 
