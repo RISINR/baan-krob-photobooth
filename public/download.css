@@ -262,12 +262,12 @@ body {
 
 .dl-card-head h2,
 .dl-raw-title {
-  margin: 0 0 0 auto;
+  margin: 0;
   font-family: var(--font-display);
   font-size: clamp(0.94rem, 3.8vw, 1.04rem);
   font-weight: 700;
   line-height: 1.3;
-  text-align: right;
+  text-align: left;
 }
 
 /* Viewfinder Media Stage + Registration Ticks */
@@ -307,22 +307,6 @@ body {
     linear-gradient(var(--tick), var(--tick)) bottom left / 1.5px 14px no-repeat,
     linear-gradient(var(--tick), var(--tick)) bottom right / 14px 1.5px no-repeat,
     linear-gradient(var(--tick), var(--tick)) bottom right / 1.5px 14px no-repeat;
-}
-
-.dl-media-gif::after {
-  content: 'LOOP • GIF';
-  inset: auto;
-  top: 10px;
-  right: 12px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid var(--border);
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--accent);
 }
 
 .dl-media img {
@@ -415,39 +399,12 @@ body {
   gap: 6px;
   background: #fffdf8;
   color: #2c211b;
-  padding: 18px 6px 7px;
+  padding: 6px 6px 7px;
   border-radius: var(--radius-sm);
   border: var(--border-w) solid var(--border);
   box-shadow:
     0 6px 14px rgb(0 0 0 / 0.16),
     0 1px 3px rgb(0 0 0 / 0.12);
-  counter-increment: shot;
-}
-
-.dl-raw-item::before {
-  content: 'FRAME 0' counter(shot);
-  position: absolute;
-  top: 4px;
-  left: 7px;
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #67584d;
-  line-height: 1;
-}
-
-.dl-raw-item::after {
-  content: '35MM';
-  position: absolute;
-  top: 4px;
-  right: 7px;
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #9a887a;
-  line-height: 1;
 }
 
 .dl-raw-item img {

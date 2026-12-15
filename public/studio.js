@@ -513,7 +513,7 @@
         img.src = s.url;
         const num = document.createElement('span');
         num.className = 'shot-num';
-        num.textContent = '#' + String(idx + 1).padStart(2, '0');
+        num.textContent = String(idx + 1);
         const nodes = [img, num];
         if (pos >= 0) {
           const badge = document.createElement('span');

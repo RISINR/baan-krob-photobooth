@@ -19,12 +19,7 @@
     <section class="stage active" id="stage-standby">
       <div class="standby-hero vf-frame">
         <div class="standby-main">
-          <div class="cam-os-bar" aria-hidden="true">
-            <span class="os-tag is-live"><span class="os-led"></span>CAM-OS // STANDBY</span>
-            <span class="os-spec">A6 • 300DPI • LIVE-GIF</span>
-          </div>
           <div class="mascot-row" aria-hidden="true">
-            <span class="sparkle-star s1">✦</span>
             <svg class="cam-mascot" viewBox="0 0 88 68" width="90" height="70" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="64" y="10" width="12" height="6" rx="3" fill="var(--blush)" stroke="currentColor"/>
               <rect x="8" y="16" width="72" height="44" rx="14" fill="var(--surface-2)"/>
@@ -40,12 +35,10 @@
               <circle cx="67" cy="39" r="3.4" fill="var(--blush)" opacity="0.8" stroke="none"/>
               <path d="M39 45q5 4 10 0" stroke="currentColor" stroke-width="2.2"/>
             </svg>
-            <span class="sparkle-star s2">♥</span>
           </div>
           <p class="poster-event" id="standby-event">February Street Art Event</p>
           <h1 class="poster-shop" id="standby-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
           <div class="status-banner" role="status"><span class="status-dot"></span><span data-i18n="standbyTitle">พร้อมถ่าย — กรุณาติดต่อเคาน์เตอร์เพื่อเปิดรอบ</span></div>
-          <p class="poster-sub" data-i18n="standbySub">ถ่ายสนุกก่อน แล้วค่อยเลือกกรอบและโทนสีได้เต็มตา</p>
           <div class="steps-row">
             <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="14" r="3.5"/></svg><span data-i18n="stepShoot">1. ถ่ายรูป</span></span>
             <span class="pill step-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg><span data-i18n="stepDecorate">2. เลือกกรอบ &amp; โทน</span></span>
@@ -61,12 +54,12 @@
       <div class="capture-shell">
         <div class="cam-hud-top">
           <span class="pill" id="capture-shop-pill">บ้านกรอบ อาร์ต แอนด์ เฟรม</span>
-          <div class="hud-pills"><span class="pill os-rec-pill" aria-hidden="true"><span class="os-rec-dot"></span>REC</span><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
+          <div class="hud-pills"><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
         </div>
         <div class="cam-wrap vf-frame">
           <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
           <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
-          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cam-guide-label" data-i18n="camGuideLabel">จัดใบหน้าให้อยู่ในกรอบนี้</span><span class="cam-guide-spec">AF • A6 PORTRAIT</span><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
+          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cam-guide-label" data-i18n="camGuideLabel">จัดใบหน้าให้อยู่ในกรอบนี้</span><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
           <div class="cam-fallback hidden" id="cam-fallback">
             <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
             <div class="cam-fallback-actions">
@@ -83,7 +76,6 @@
         <div class="cam-hud-bottom" id="cam-start-bar">
           <span class="pill ready-timer-pill" id="capture-ready-pill">เริ่มอัตโนมัติใน 30 วิ</span>
           <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-start-shoot" data-i18n="startShoot">เริ่มถ่ายภาพ</button>
-          <span class="cam-key-hint" data-i18n="pressToStart">แตะปุ่ม หรือกด Space / Enter เพื่อเริ่มถ่าย</span>
         </div>
         <div class="review-strip hidden" id="capture-strip"></div>
       </div>
@@ -92,7 +84,7 @@
     <section class="stage" id="stage-studio">
       <div class="center-wrap">
         <header class="top-bar studio-top-bar">
-          <div class="studio-title-wrap"><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub" id="studio-hint"></span></div>
+          <div class="studio-title-wrap"><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub hidden" id="studio-hint"></span></div>
           <nav class="studio-stepper" id="studio-stepper" aria-label="Studio Steps"></nav>
           <div class="studio-top-pills">
             <span class="pill studio-timer-pill" id="studio-timer-pill">เหลือเวลา 60 วิ</span>
@@ -101,9 +93,7 @@
         </header>
         <div class="studio-layout">
           <div class="studio-preview-pane vf-frame">
-            <span class="lcd-corner-tag" aria-hidden="true">LCD // A6</span>
             <canvas id="studio-canvas" width="420" height="592"></canvas>
-            <div class="studio-canvas-meta" id="studio-canvas-meta" aria-live="polite"></div>
           </div>
           <div class="studio-controls-pane">
             <div class="studio-step-panel" id="pick-section">
@@ -157,12 +147,11 @@
         </header>
         <div class="result-layout">
           <div class="result-media-pane vf-frame">
-            <span class="lcd-corner-tag is-right" aria-hidden="true">OUT // READY</span>
             <div class="result-tabs">
               <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
               <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</button>
             </div>
-            <div class="result-view-box"><span class="res-spark s1" aria-hidden="true">✦</span><span class="res-spark s2" aria-hidden="true">✦</span><span class="res-spark s3" aria-hidden="true">♥</span><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
+            <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
           </div>
           <div class="result-side-pane">
             <div class="qr-box vf-frame">
@@ -173,7 +162,7 @@
                 <div class="qr-card"><img id="result-qr" alt="QR Code"><span class="qr-step hidden" id="result-dl-step" data-i18n="wifiStep2">2. สแกนรับรูป &amp; GIF</span></div>
               </div>
               <p class="qr-hint" data-i18n="qrHint">เชื่อม Wi-Fi ของร้านแล้วสแกนเพื่อบันทึกภาพ A6, GIF และรูปต้นฉบับ</p>
-              <span class="qr-url" id="result-url"></span>
+              <span class="qr-url hidden" id="result-url"></span>
             </div>
             <button type="button" class="btn btn-primary btn-xl" id="btn-finish" data-i18n="finishBtn">เสร็จสิ้น / กลับหน้าแรก</button>
           </div>
@@ -186,7 +175,6 @@
         <div class="modal-top rules-head">
           <div class="rules-head-title">
             <h3 id="rules-title" data-i18n="rulesTitle">กติกาและขั้นตอนก่อนเริ่มถ่าย</h3>
-            <p class="rules-sub" data-i18n="rulesSub">อ่านสั้นๆ ระหว่างกล้องกำลังเตรียมพร้อม</p>
           </div>
           <span class="pill rules-timer-pill" id="rules-timer-pill">ไปหน้ากล้องอัตโนมัติใน 20 วิ</span>
         </div>

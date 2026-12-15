@@ -905,7 +905,7 @@ html, body {
   flex: 0 1 auto;
   min-height: 0;
   max-width: 100%;
-  max-height: calc(100% - 30px);
+  max-height: 100%;
   width: auto;
   height: auto;
   object-fit: contain;
