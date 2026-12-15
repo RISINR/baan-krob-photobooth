@@ -184,6 +184,55 @@
     ctx.closePath();
   }
 
+  function createLayoutIconSvg(layoutId) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'layout-mini-svg');
+    svg.setAttribute('viewBox', '0 0 20 26');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '21');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const outer = document.createElementNS(NS, 'rect');
+    outer.setAttribute('x', '1');
+    outer.setAttribute('y', '1');
+    outer.setAttribute('width', '18');
+    outer.setAttribute('height', '24');
+    outer.setAttribute('rx', '2');
+    outer.setAttribute('fill', 'none');
+    outer.setAttribute('stroke', 'currentColor');
+    outer.setAttribute('stroke-width', '1.4');
+    svg.appendChild(outer);
+
+    const def = getLayoutDef(layoutId);
+    def.slots.forEach((sl) => {
+      const r = document.createElementNS(NS, 'rect');
+      r.setAttribute('x', (1.8 + (sl.x / 1240) * 16.4).toFixed(2));
+      r.setAttribute('y', (1.8 + (sl.y / 1748) * 22.4).toFixed(2));
+      r.setAttribute('width', Math.max(2, (sl.w / 1240) * 16.4).toFixed(2));
+      r.setAttribute('height', Math.max(2, (sl.h / 1748) * 22.4).toFixed(2));
+      r.setAttribute('rx', '0.8');
+      r.setAttribute('fill', 'currentColor');
+      r.setAttribute('opacity', '0.78');
+      svg.appendChild(r);
+    });
+    return svg;
+  }
+
+  function updateCanvasMeta(items) {
+    if (!bridge) return;
+    const bar = bridge.$('studio-canvas-meta');
+    if (!bar) return;
+    const nodes = [];
+    items.filter(Boolean).forEach((text) => {
+      const span = document.createElement('span');
+      span.className = 'pill studio-meta-pill';
+      span.textContent = text;
+      nodes.push(span);
+    });
+    bar.replaceChildren(...nodes);
+  }
+
   function drawEmptyPlaceholder(ctx, slot, scale, isActive, labelText) {
     const dx = slot.x * scale, dy = slot.y * scale, dw = slot.w * scale, dh = slot.h * scale;
     ctx.save();
@@ -370,7 +419,10 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn layout-pill' + (st.layoutId === lid ? ' selected' : '');
-        btn.textContent = I18n.t(def.labelKey);
+        btn.setAttribute('aria-pressed', String(st.layoutId === lid));
+        const lbl = document.createElement('span');
+        lbl.textContent = I18n.t(def.labelKey);
+        btn.replaceChildren(createLayoutIconSvg(lid), lbl);
         btn.onclick = () => {
           if (st.layoutId === lid) return;
           unlockAudio(); tone(560, 0.04, 'sine', 0.08);
@@ -387,15 +439,23 @@
       const sb = $('slot-bar');
       sb.replaceChildren();
       sb.dataset.count = String(count);
+      let filledCount = 0;
       for (let sIdx = 0; sIdx < count; sIdx += 1) {
         const shotIdx = st.picked[sIdx];
         const filled = isSlotFilled(st, shotIdx);
+        if (filled) filledCount += 1;
         const sBtn = document.createElement('button');
         sBtn.type = 'button';
         sBtn.className = 'btn slot-pill' + (st.activeSlot === sIdx ? ' active' : '') + (filled ? ' filled' : '');
-        sBtn.textContent = filled
+        sBtn.setAttribute('aria-pressed', String(st.activeSlot === sIdx));
+        const dot = document.createElement('span');
+        dot.className = 'slot-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        const txt = document.createElement('span');
+        txt.textContent = filled
           ? I18n.t('slotFilledHint', { n: sIdx + 1, shot: shotIdx + 1 })
           : I18n.t('slotEmptyHint', { n: sIdx + 1 });
+        sBtn.replaceChildren(dot, txt);
         sBtn.onclick = () => {
           unlockAudio();
           if (filled && st.activeSlot === sIdx) {
@@ -410,6 +470,11 @@
         sb.appendChild(sBtn);
       }
 
+      updateCanvasMeta([
+        I18n.t(getLayoutDef(st.layoutId).labelKey),
+        `${filledCount} / ${count}`
+      ]);
+
       const pg = $('pick-grid');
       pg.replaceChildren();
       st.shots.forEach((s, idx) => {
@@ -418,8 +483,21 @@
         btn.type = 'button';
         btn.className = 'pick-item' + (pos >= 0 ? ' picked' : '');
         btn.setAttribute('aria-label', 'Shot ' + (idx + 1));
-        btn.innerHTML = '<img alt=""><span class="shot-num">' + (idx + 1) + '</span>' + (pos >= 0 ? '<span class="pick-badge">' + (pos + 1) + '</span>' : '');
-        btn.querySelector('img').src = s.url;
+        btn.setAttribute('aria-pressed', String(pos >= 0));
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = s.url;
+        const num = document.createElement('span');
+        num.className = 'shot-num';
+        num.textContent = String(idx + 1);
+        const nodes = [img, num];
+        if (pos >= 0) {
+          const badge = document.createElement('span');
+          badge.className = 'pick-badge';
+          badge.textContent = String(pos + 1);
+          nodes.push(badge);
+        }
+        btn.replaceChildren(...nodes);
         btn.onclick = () => {
           unlockAudio(); tone(620, 0.04, 'sine', 0.08);
           const cur = st.picked.indexOf(idx);
@@ -503,15 +581,30 @@
       const fpr = $('frame-picker-row');
       fpr.replaceChildren();
       if (!matchingFrames.length) {
-        fpr.innerHTML = '<span class="bar-sub">' + I18n.t('noFrames') + '</span>';
+        const empty = document.createElement('span');
+        empty.className = 'bar-sub';
+        empty.textContent = I18n.t('noFrames');
+        fpr.appendChild(empty);
       }
       matchingFrames.forEach((f) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'fp-card' + (f.id === st.frameId ? ' selected' : '');
-        btn.innerHTML = '<div class="fp-thumb"><img alt=""></div><span class="fp-name"></span>';
-        btn.querySelector('img').src = frameUrl(f);
-        btn.querySelector('.fp-name').textContent = f.name || 'Frame';
+        btn.setAttribute('aria-pressed', String(f.id === st.frameId));
+        const check = document.createElement('span');
+        check.className = 'fp-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        const thumb = document.createElement('div');
+        thumb.className = 'fp-thumb';
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = frameUrl(f);
+        thumb.appendChild(img);
+        const name = document.createElement('span');
+        name.className = 'fp-name';
+        name.textContent = f.name || 'Frame';
+        btn.replaceChildren(check, thumb, name);
         btn.onclick = () => {
           unlockAudio(); tone(560, 0.04, 'sine', 0.08);
           st.frameId = f.id;
@@ -529,7 +622,14 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'btn filter-btn' + (f.id === st.filterId ? ' selected' : '');
-        b.textContent = I18n.t(f.key);
+        b.setAttribute('aria-pressed', String(f.id === st.filterId));
+        const swatch = document.createElement('span');
+        swatch.className = 'filter-swatch';
+        swatch.dataset.filter = f.id;
+        swatch.setAttribute('aria-hidden', 'true');
+        const lbl = document.createElement('span');
+        lbl.textContent = I18n.t(f.key);
+        b.replaceChildren(swatch, lbl);
         b.onclick = () => {
           unlockAudio(); tone(600, 0.04, 'sine', 0.08);
           st.filterId = f.id;
@@ -537,6 +637,13 @@
         };
         fr.appendChild(b);
       });
+
+      const activeFrame = matchingFrames.find((f) => f.id === st.frameId);
+      const activeFilter = FILTERS.find((f) => f.id === st.filterId) || FILTERS[0];
+      updateCanvasMeta([
+        activeFrame ? (activeFrame.name || 'Frame') : null,
+        activeFilter ? I18n.t(activeFilter.key) : null
+      ]);
 
       const backBtn = $('btn-step-back');
       if (backBtn) {
@@ -574,9 +681,18 @@
     if (!bar) return;
     bar.replaceChildren();
     STEPS.forEach((step, idx) => {
+      const isActive = idx === stepIndex;
+      const isDone = idx < stepIndex;
       const item = document.createElement('div');
-      item.className = 'stepper-item' + (idx === stepIndex ? ' active' : '') + (idx < stepIndex ? ' done' : '');
-      item.textContent = I18n.t(step.titleKey);
+      item.className = 'stepper-item' + (isActive ? ' active' : '') + (isDone ? ' done' : '');
+      if (isActive) item.setAttribute('aria-current', 'step');
+      const num = document.createElement('span');
+      num.className = 'stepper-num';
+      num.setAttribute('aria-hidden', 'true');
+      num.textContent = isDone ? '✓' : String(idx + 1);
+      const lbl = document.createElement('span');
+      lbl.textContent = I18n.t(step.titleKey).replace(/^\d+\.\s*/, '');
+      item.replaceChildren(num, lbl);
       bar.appendChild(item);
       if (idx < STEPS.length - 1) {
         const arrow = document.createElement('span');

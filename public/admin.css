@@ -76,7 +76,11 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-bottom: 96px; }
+html {
+  scroll-padding-bottom: 96px;
+  accent-color: var(--p-brand);
+  scrollbar-color: var(--p-border-strong) var(--p-surface-sub);
+}
 html, body {
   margin: 0;
   padding: 0;
@@ -88,6 +92,12 @@ html, body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow-x: clip;
+}
+h1, h2, h3 { text-wrap: balance; }
+@media (pointer: coarse) {
+  :where(.btn, select.inp, input.inp:not([type="checkbox"], [type="radio"], [type="range"])) {
+    min-block-size: 44px;
+  }
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 img, svg { display: block; max-width: 100%; }
@@ -258,6 +268,7 @@ body.modal-open { overflow: hidden; }
 }
 select.inp { cursor: pointer; }
 textarea.inp { min-height: 82px; resize: vertical; line-height: 1.45; }
+.inp:not([type="range"]):user-invalid { border-color: var(--p-err); }
 
 /* PIN Login Screen */
 .login-wrap {

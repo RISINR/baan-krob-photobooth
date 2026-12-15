@@ -1,13 +1,18 @@
 body { background: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0) 0 0 / 20px 20px, var(--bg); }
 .dl-wrap {
-  width: 100%; max-width: 520px; margin: 0 auto; padding: 16px 14px 32px;
+  width: 100%; max-width: 520px; margin: 0 auto;
+  padding: 16px max(14px, env(safe-area-inset-right, 0px)) max(32px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   display: flex; flex-direction: column; gap: 14px;
 }
 .dl-head, .dl-card {
   background: var(--surface); border: var(--border-w) solid var(--border);
   border-bottom: 4px solid var(--lip-soft); border-radius: var(--radius); padding: 14px;
-  animation: popIn 0.25s ease-out;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: popIn 0.25s ease-out;
+  }
 }
+.dl-card-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; }
+.dl-card-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.02rem; font-weight: 700; }
 .dl-taped { position: relative; margin-top: 6px; padding-top: 18px; }
 .dl-taped::before {
   content: ''; position: absolute; top: -9px; left: 50%; width: 60px; height: 16px;
@@ -23,13 +28,21 @@ body { background: radial-gradient(circle at 1px 1px, var(--border) 1px, transpa
 .dl-spin {
   width: 38px; height: 38px; margin: 0 auto 10px; border-radius: 50%;
   border: 4px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--blush);
-  animation: dlspin 0.8s linear infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: dlspin 0.8s linear infinite;
+  }
 }
 @keyframes dlspin { to { transform: rotate(360deg); } }
 .dl-content { display: flex; flex-direction: column; gap: 14px; }
 .dl-meta { display: flex; flex-wrap: wrap; gap: 8px; }
-.dl-media { margin-bottom: 12px; background: var(--surface-2); border-radius: var(--radius); overflow: hidden; display: flex; justify-content: center; }
-.dl-media img { max-height: 460px; object-fit: contain; }
+.dl-media {
+  margin-bottom: 12px; padding: 10px; background: var(--surface-2);
+  border-radius: var(--radius); overflow: hidden; display: flex; justify-content: center;
+}
+.dl-media img {
+  max-height: 460px; object-fit: contain; border-radius: var(--radius-sm);
+  box-shadow: 0 12px 26px rgb(0 0 0 / 0.25);
+}
 .dl-full { width: 100%; }
 .dl-raw-title, .dl-center h2, .dl-modal-top h3 { font-family: var(--font-display); font-weight: 600; }
 .dl-raw-title { margin: 0 0 10px; font-size: 1rem; }
@@ -44,6 +57,11 @@ body { background: radial-gradient(circle at 1px 1px, var(--border) 1px, transpa
 .dl-overlay {
   position: fixed; inset: 0; z-index: 50; background: rgba(15, 12, 11, 0.88);
   display: flex; align-items: center; justify-content: center; padding: 16px;
+  opacity: 1;
+  transition: opacity 0.18s ease-out, display 0.18s allow-discrete;
+  @starting-style {
+    opacity: 0;
+  }
 }
 .dl-btn-stack { display: flex; flex-direction: column; gap: 8px; }
 .dl-tip { margin: 10px 0 0; font-size: 0.8rem; color: var(--muted); text-align: center; line-height: 1.55; text-wrap: balance; }
