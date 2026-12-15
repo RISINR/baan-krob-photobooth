@@ -33,7 +33,7 @@
     const rawCount = Math.max(1, Math.min(6, urls.length || (Array.isArray(s.rawFilenames) && s.rawFilenames.length) || 4));
     const titleEl = $('dl-raw-title');
     if (titleEl) titleEl.textContent = formatRawTitle(rawCount);
-    grid.innerHTML = '';
+    grid.replaceChildren();
     for (let i = 1; i <= rawCount; i++) {
       const box = document.createElement('div');
       box.className = 'dl-raw-item';

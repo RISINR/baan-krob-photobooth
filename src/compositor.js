@@ -92,6 +92,30 @@ async function generateGif({ photos, filterId = 'natural', filterTuning, outputP
   return { width: w, height: h, frameCount: photos.length, outputPath };
 }
 
+function buildSharedGifPalette(framesData, maxColors = 256) {
+  const finalFrame = framesData[framesData.length - 1];
+  if (framesData.length <= 1) return quantize(finalFrame, maxColors);
+  const totalPixels = Math.floor(finalFrame.length / 4);
+  const samplesPerPrev = Math.min(4096, totalPixels);
+  const prevCount = framesData.length - 1;
+  const combined = new Uint8Array(finalFrame.length + prevCount * samplesPerPrev * 4);
+  combined.set(finalFrame, 0);
+  let writeOffset = finalFrame.length;
+  const stride = Math.max(1, Math.floor(totalPixels / samplesPerPrev));
+  for (let t = 0; t < prevCount; t += 1) {
+    const src = framesData[t];
+    for (let p = 0, copied = 0; p < totalPixels && copied < samplesPerPrev; p += stride, copied += 1) {
+      const si = p * 4;
+      combined[writeOffset] = src[si];
+      combined[writeOffset + 1] = src[si + 1];
+      combined[writeOffset + 2] = src[si + 2];
+      combined[writeOffset + 3] = src[si + 3];
+      writeOffset += 4;
+    }
+  }
+  return quantize(combined.subarray(0, writeOffset), maxColors);
+}
+
 async function generateFramedLiveGif({
   shotClips,
   photos = [],
@@ -102,8 +126,8 @@ async function generateFramedLiveGif({
   framePath,
   outputPath,
   width = 480,
-  frameDelayMs = 240,
-  holdDelayMs = 850
+  frameDelayMs = 75,
+  holdDelayMs = 900
 }) {
   const hasClips = Array.isArray(shotClips) && shotClips.some((c) => Array.isArray(c) && c.length > 0);
   const hasPhotos = Array.isArray(photos) && photos.length > 0;
@@ -117,49 +141,68 @@ async function generateFramedLiveGif({
   const scale = gifW / CANVAS_WIDTH;
 
   const frameOverlay = framePath && fs.existsSync(framePath)
-    ? await sharp(framePath).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).png().toBuffer()
+    ? await sharp(framePath).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
     : null;
   const dateOverlay = stampDate
-    ? await sharp(buildDateStampSvg(layoutId)).resize(gifW, gifH, { fit: 'fill' }).png().toBuffer()
+    ? await sharp(buildDateStampSvg(layoutId)).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
     : null;
 
   const maxClipLen = hasClips
     ? shotClips.reduce((m, arr) => (Array.isArray(arr) ? Math.max(m, arr.length) : m), 0)
     : 0;
-  const frameCount = Math.max(2, Math.min(8, maxClipLen || 2));
+  const frameCount = Math.max(2, Math.min(24, maxClipLen || 2));
   const shotTotal = Math.max(1, hasPhotos ? photos.length : shotClips.length);
 
   ensureDir(outputPath);
   const gif = GIFEncoder();
   const slotCache = new Map();
+  const framesData = [];
 
   for (let t = 0; t < frameCount; t += 1) {
-    const composites = [];
-    for (const slot of layout.slots) {
+    const slotComposites = (await Promise.all(layout.slots.map(async (slot) => {
       const idx = slot.shotIndex % shotTotal;
       const clipArr = Array.isArray(shotClips?.[idx]) && shotClips[idx].length > 0 ? shotClips[idx] : null;
       const clipFrameIdx = clipArr ? Math.min(t, clipArr.length - 1) : -1;
       const src = clipArr ? clipArr[clipFrameIdx] : (hasPhotos ? photos[idx % photos.length] : null);
-      if (!src) continue;
+      if (!src) return null;
 
       const left = Math.round(slot.x * scale);
       const top = Math.round(slot.y * scale);
       const slotW = Math.max(1, Math.round(slot.width * scale));
       const slotH = Math.max(1, Math.round(slot.height * scale));
       const cacheKey = `${idx}:${clipFrameIdx}:${slotW}x${slotH}`;
-      let slotBuf = slotCache.get(cacheKey);
-      if (!slotBuf) {
-        slotBuf = await applyFilter(
+      let slotPromise = slotCache.get(cacheKey);
+      if (!slotPromise) {
+        slotPromise = applyFilter(
           sharp(src).rotate().resize(slotW, slotH, { fit: 'cover', position: 'centre' }),
           filterId,
           filterTuning
-        ).ensureAlpha().png().toBuffer();
-        slotCache.set(cacheKey, slotBuf);
+        ).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        slotCache.set(cacheKey, slotPromise);
       }
-      composites.push({ input: slotBuf, left, top, blend: 'over' });
+      const { data: slotData, info } = await slotPromise;
+      return { input: slotData, raw: { width: info.width, height: info.height, channels: info.channels }, left, top, blend: 'over' };
+    }))).filter(Boolean);
+
+    const composites = [...slotComposites];
+    if (frameOverlay) {
+      composites.push({
+        input: frameOverlay.data,
+        raw: { width: frameOverlay.info.width, height: frameOverlay.info.height, channels: frameOverlay.info.channels },
+        left: 0,
+        top: 0,
+        blend: 'over'
+      });
     }
-    if (frameOverlay) composites.push({ input: frameOverlay, left: 0, top: 0, blend: 'over' });
-    if (dateOverlay) composites.push({ input: dateOverlay, left: 0, top: 0, blend: 'over' });
+    if (dateOverlay) {
+      composites.push({
+        input: dateOverlay.data,
+        raw: { width: dateOverlay.info.width, height: dateOverlay.info.height, channels: dateOverlay.info.channels },
+        left: 0,
+        top: 0,
+        blend: 'over'
+      });
+    }
 
     const { data } = await sharp({
       create: { width: gifW, height: gifH, channels: 4, background: '#ffffff' }
@@ -169,10 +212,14 @@ async function generateFramedLiveGif({
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    const palette = quantize(data, 256);
+    framesData.push(data);
+  }
+
+  const palette = buildSharedGifPalette(framesData, 256);
+  for (let t = 0; t < frameCount; t += 1) {
     const delay = t === frameCount - 1 ? holdDelayMs : frameDelayMs;
-    gif.writeFrame(applyPalette(data, palette), gifW, gifH, {
-      palette,
+    gif.writeFrame(applyPalette(framesData[t], palette), gifW, gifH, {
+      palette: t === 0 ? palette : undefined,
       delay,
       repeat: t === 0 ? 0 : undefined
     });

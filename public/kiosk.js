@@ -98,7 +98,7 @@
   function renderRulesList() {
     const list = $('rules-list');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
     const customLines = String(st.cfg.boothRulesText || '')
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -162,7 +162,7 @@
       { key: 'price2Copies', val: Number(st.cfg.price2Copies) },
       { key: 'priceDigital', val: Number(st.cfg.priceDigital) }
     ].filter((p) => Number.isFinite(p.val) && p.val > 0);
-    if (!items.length) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    if (!items.length) { box.replaceChildren(); box.classList.add('hidden'); return; }
     box.innerHTML = items.map((p) => `<span class="pill price-pill">${I18n.t(p.key, { price: p.val })}</span>`).join('');
     box.classList.remove('hidden');
   }
@@ -235,7 +235,7 @@
     const box = $('standby-showcase');
     const items = st.frames.slice(0, 3);
     if (!items.length) {
-      box.innerHTML = '';
+      box.replaceChildren();
       const card = document.createElement('div');
       card.className = 'polaroid p1';
       card.innerHTML = '<div class="polaroid-inner"><img class="polaroid-art" alt=""></div>';
@@ -243,7 +243,7 @@
       box.appendChild(card);
       return;
     }
-    box.innerHTML = '';
+    box.replaceChildren();
     items.forEach((f, idx) => {
       const card = document.createElement('div');
       card.className = 'polaroid p' + idx;
@@ -259,7 +259,7 @@
       if (s) s.clipFrames = null;
     });
     st.shots = []; st.picked = []; st.activeSlot = 0;
-    $('capture-strip').innerHTML = ''; $('capture-strip').classList.add('hidden');
+    $('capture-strip').replaceChildren(); $('capture-strip').classList.add('hidden');
   }
   function stopCamera() {
     if (st.demoRaf) { cancelAnimationFrame(st.demoRaf); st.demoRaf = 0; }
@@ -386,21 +386,24 @@
       openRulesModal();
     }
   }
+  let clipCanvas = null;
   function snapClipFrame() {
     return new Promise((resolve) => {
       const src = st.demo ? $('demo-canvas') : $('cam-video');
       const sw = (st.demo ? src.width : src.videoWidth) || 1280;
       const sh = (st.demo ? src.height : src.videoHeight) || 720;
       if (!sw || !sh) return resolve(null);
-      const targetW = 480;
+      const targetW = 320;
       const targetH = Math.max(1, Math.round(targetW * (sh / sw)));
-      const cv = document.createElement('canvas');
-      cv.width = targetW;
-      cv.height = targetH;
-      const ctx = cv.getContext('2d');
-      if (st.cfg.cameraMirror !== false) { ctx.translate(targetW, 0); ctx.scale(-1, 1); }
+      if (!clipCanvas) clipCanvas = document.createElement('canvas');
+      if (clipCanvas.width !== targetW) clipCanvas.width = targetW;
+      if (clipCanvas.height !== targetH) clipCanvas.height = targetH;
+      const ctx = clipCanvas.getContext('2d');
+      if (!ctx) return resolve(null);
+      if (st.cfg.cameraMirror !== false) ctx.setTransform(-1, 0, 0, 1, targetW, 0);
+      else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(src, 0, 0, targetW, targetH);
-      cv.toBlob((blob) => resolve(blob || null), 'image/jpeg', 0.72);
+      clipCanvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', 0.72);
     });
   }
   function snapShot() {
@@ -426,6 +429,7 @@
     unlockAudio();
     const runId = ++st.runId; st.isCapturing = true; clearShots();
     $('cam-start-bar').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
+    let clipTimer = null;
     try {
       await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
       const total = st.captureMode === '4-direct' ? 4 : 6;
@@ -437,19 +441,18 @@
         if (hintEl) hintEl.textContent = I18n.t('pose' + ((i % 6) + 1));
         $('countdown-box').classList.remove('hidden');
 
+        const cdMax = Math.max(2, Math.min(5, Number(st.cfg.countdownSeconds) || 3));
         const clipFrames = [];
         const clipPending = [];
-        let clipTimer = null;
         const capturePreFrame = () => {
-          if (st.runId !== runId || clipPending.length >= 6) return;
+          if (st.runId !== runId || clipPending.length >= 18) return;
           const p = snapClipFrame().then((blob) => {
-            if (blob && st.runId === runId && clipFrames.length < 6) clipFrames.push(blob);
+            if (blob && st.runId === runId && clipFrames.length < 18) clipFrames.push(blob);
           }).catch(() => {});
           clipPending.push(p);
         };
-        clipTimer = setInterval(capturePreFrame, 380);
+        clipTimer = setInterval(capturePreFrame, 110);
 
-        const cdMax = Math.max(2, Math.min(5, Number(st.cfg.countdownSeconds) || 3));
         try {
           for (let c = cdMax; c >= 1; c--) {
             if (st.runId !== runId) return;
@@ -478,9 +481,12 @@
       if (st.runId !== runId) return;
       st.isCapturing = false; stopCamera(); enterStudioStage();
     } catch (_e) {
+      if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
       if (st.runId !== runId) return;
       st.isCapturing = false; $('cam-start-bar').classList.remove('hidden');
       startCaptureReadyTimer();
+    } finally {
+      if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
     }
   }
   function loadFrameImg(url) {
@@ -746,7 +752,7 @@
   }
   function renderSetupFilters() {
     const row = $('setup-filter-row');
-    row.innerHTML = '';
+    row.replaceChildren();
     FILTERS.forEach((f) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -783,7 +789,7 @@
           .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ('Camera ' + (i + 1)) }));
       } catch (_e) {}
     }
-    sel.innerHTML = '';
+    sel.replaceChildren();
     const defOpt = document.createElement('option');
     defOpt.value = '';
     defOpt.textContent = 'อัตโนมัติ (กล้องเริ่มต้น)';

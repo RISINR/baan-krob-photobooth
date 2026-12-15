@@ -156,7 +156,7 @@ function createApp(options = {}) {
 
   const app = express();
   app.use(express.json({ limit: '2mb' }));
-  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 60 } });
+  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 160 } });
   const uploadFrame = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
   app.get('/', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
@@ -213,7 +213,7 @@ function createApp(options = {}) {
     return updated;
   }
 
-  app.post('/api/sessions/:id/complete', ensureCanComplete, multerWrap(uploadPhotos.fields([{ name: 'photos', maxCount: 6 }, { name: 'clips', maxCount: 54 }])), async (req, res) => {
+  app.post('/api/sessions/:id/complete', ensureCanComplete, multerWrap(uploadPhotos.fields([{ name: 'photos', maxCount: 6 }, { name: 'clips', maxCount: 150 }])), async (req, res) => {
     const sessionId = req.params.id, files = Array.isArray(req.files?.photos) ? req.files.photos : [];
     const frameId = req.body.frameId ? String(req.body.frameId).trim() : '';
     let frame = frameId ? storage.getFrameById(frameId) : null;
@@ -286,7 +286,9 @@ function createApp(options = {}) {
             stampDate: cfg.stampDate !== false,
             framePath: validFramePath,
             outputPath: gifPath,
-            width: cfg.gifWidth || 480
+            width: cfg.gifWidth || 480,
+            frameDelayMs: 75,
+            holdDelayMs: 900
           });
         } else {
           await compositor.generateGif({ photos: rawPaths, filterId, filterTuning, outputPath: gifPath, width: cfg.gifWidth || 400, delayMs: cfg.gifDelayMs || 650 });

@@ -363,7 +363,7 @@
       $('studio-hint').textContent = I18n.t('pickStepHint', { n: count });
 
       const lpr = $('layout-picker-row');
-      lpr.innerHTML = '';
+      lpr.replaceChildren();
       LAYOUT_ORDER.forEach((lid) => {
         if (lid === '6-grid' && st.shots.length < 6) return;
         const def = LAYOUT_DEFS[lid];
@@ -385,7 +385,7 @@
       });
 
       const sb = $('slot-bar');
-      sb.innerHTML = '';
+      sb.replaceChildren();
       sb.dataset.count = String(count);
       for (let sIdx = 0; sIdx < count; sIdx += 1) {
         const shotIdx = st.picked[sIdx];
@@ -411,7 +411,7 @@
       }
 
       const pg = $('pick-grid');
-      pg.innerHTML = '';
+      pg.replaceChildren();
       st.shots.forEach((s, idx) => {
         const pos = st.picked.indexOf(idx);
         const btn = document.createElement('button');
@@ -501,7 +501,7 @@
       }
 
       const fpr = $('frame-picker-row');
-      fpr.innerHTML = '';
+      fpr.replaceChildren();
       if (!matchingFrames.length) {
         fpr.innerHTML = '<span class="bar-sub">' + I18n.t('noFrames') + '</span>';
       }
@@ -524,7 +524,7 @@
       });
 
       const fr = $('filter-row');
-      fr.innerHTML = '';
+      fr.replaceChildren();
       FILTERS.forEach((f) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -572,7 +572,7 @@
     const { $, I18n } = bridge;
     const bar = $('studio-stepper');
     if (!bar) return;
-    bar.innerHTML = '';
+    bar.replaceChildren();
     STEPS.forEach((step, idx) => {
       const item = document.createElement('div');
       item.className = 'stepper-item' + (idx === stepIndex ? ' active' : '') + (idx < stepIndex ? ' done' : '');

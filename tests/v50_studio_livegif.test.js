@@ -171,6 +171,49 @@ test('generateFramedLiveGif outputs valid GIF89a with portrait A6 dimensions and
   assert.equal(gifMeta.pages, 4);
 });
 
+test('generateFramedLiveGif handles 18 clip frames smoothly with shared palette and portrait A6 ratio', async (t) => {
+  const env = makeTempEnv('pb-v50-livegif18-');
+  t.after(() => env.cleanup());
+
+  const clipFramesA = await Promise.all(
+    Array.from({ length: 18 }, (_, i) =>
+      makePng({ r: 40 + i * 10, g: 120 + (i % 5) * 20, b: 220 - i * 8 }, 240, 180)
+    )
+  );
+  const clipFramesB = await Promise.all(
+    Array.from({ length: 18 }, (_, i) =>
+      makePng({ r: 220 - i * 8, g: 70 + i * 7, b: 90 + (i % 4) * 30 }, 240, 180)
+    )
+  );
+  const outGif = path.join(env.root, 'live-18.gif');
+
+  const res = await generateFramedLiveGif({
+    shotClips: [clipFramesA, clipFramesB],
+    photos: [clipFramesA[17], clipFramesB[17]],
+    layoutId: '2-grid',
+    filterId: 'natural',
+    stampDate: true,
+    framePath: path.join(FRAMES_DIR, 'duo-postcard-2grid.png'),
+    outputPath: outGif,
+    width: 320,
+  });
+
+  const expectedH = Math.round(320 * (CANVAS_HEIGHT / CANVAS_WIDTH));
+  assert.equal(res.width, 320);
+  assert.equal(res.height, expectedH);
+  assert.equal(res.frameCount, 18);
+  assert.equal(fs.existsSync(outGif), true);
+
+  const raw = fs.readFileSync(outGif);
+  assert.equal(raw.subarray(0, 6).toString('ascii'), 'GIF89a');
+
+  const gifMeta = await sharp(outGif, { animated: true }).metadata();
+  assert.equal(gifMeta.width, 320);
+  assert.equal(gifMeta.pageHeight, expectedH);
+  assert.equal(gifMeta.pages, 18);
+  assert.equal(gifMeta.delay[17], 900);
+});
+
 test('POST /api/sessions/:id/complete supports 1-poster, 2-grid, and 6-grid with clips + raw1..raw6 downloads', async (t) => {
   const env = makeTempEnv('pb-v50-api-');
   const inst = createApp({ dataDir: env.dataDir, configPath: env.configPath, printMode: 'mock' });

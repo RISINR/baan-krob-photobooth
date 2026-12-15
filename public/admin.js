@@ -520,7 +520,7 @@
       const hasRaw = (Array.isArray(s.rawUrls) && s.rawUrls.length > 0) || (Array.isArray(s.rawFilenames) && s.rawFilenames.length > 0);
       $('sm-raw-section').classList.toggle('hidden', !hasRaw);
       const rawLinks = $('sm-raw-links');
-      rawLinks.innerHTML = '';
+      rawLinks.replaceChildren();
       if (hasRaw) {
         const rawCount = Math.max(1, Math.min(6, (Array.isArray(s.rawUrls) && s.rawUrls.length) || (Array.isArray(s.rawFilenames) && s.rawFilenames.length) || 4));
         const rawLabel = $('sm-raw-label');
