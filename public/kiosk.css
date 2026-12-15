@@ -97,6 +97,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
   position: absolute; inset: 0; z-index: 25; background: rgba(17, 17, 19, 0.92);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: #fff;
 }
+#cam-error-msg { max-width: 58ch; margin: 0; font-size: 1.05rem; line-height: 1.55; }
+.cam-fallback-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
 .countdown-box { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #fff; gap: 6px; }
 .countdown-shot { padding: 6px 16px; background: rgba(0, 0, 0, 0.72); border-radius: var(--radius); font-weight: 600; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .countdown-num { font-family: var(--font-display); font-size: clamp(6rem, 18vw, 11rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; animation: countPop 0.35s ease-out; }
@@ -220,7 +222,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; user-select: none; tou
 }
 .setup-head { flex: 0 0 auto; }
 .setup-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.setup-meta-pill { font-size: 0.78rem; padding: 3px 10px; }
+.setup-meta-pill { font-size: 0.78rem; padding: 3px 10px; max-width: 100%; white-space: normal; line-height: 1.35; }
 .setup-body {
   flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.95fr); gap: 16px;
 }

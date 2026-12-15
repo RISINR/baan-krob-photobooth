@@ -203,6 +203,43 @@
     };
     onFrameId(requestAnimationFrame(draw));
   }
+  function describeCameraError(err) {
+    if (!window.isSecureContext) {
+      const localUrl = location.port ? 'http://localhost:' + location.port : 'http://localhost';
+      return I18n.t('camErrInsecure', { url: localUrl });
+    }
+    const name = err && err.name ? String(err.name) : '';
+    const msg = err && err.message ? String(err.message) : '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return I18n.t('camErrDenied');
+    if (name === 'NotReadableError' || name === 'TrackStartError') return I18n.t('camErrBusy');
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return I18n.t('camErrNotFound');
+    if (name && msg) return `${name}: ${msg}`;
+    if (msg) return msg;
+    return I18n.t('camError');
+  }
+  async function acquireCameraStream(deviceId, quality) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('MediaDevices unavailable');
+    }
+    const [rw, rh] = CAM_RES[quality] || CAM_RES.hd;
+    const attempts = [];
+    if (deviceId) {
+      attempts.push({ video: { deviceId: { exact: deviceId }, width: { ideal: rw }, height: { ideal: rh } }, audio: false });
+      attempts.push({ video: { deviceId: { exact: deviceId } }, audio: false });
+    }
+    attempts.push({ video: { width: { ideal: rw }, height: { ideal: rh } }, audio: false });
+    attempts.push({ video: true, audio: false });
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) throw err;
+      }
+    }
+    throw lastErr || new Error('Camera unavailable');
+  }
   async function startCamera() {
     if (st.demo) {
       $('cam-fallback').classList.add('hidden'); $('cam-video').classList.add('hidden');
@@ -213,27 +250,28 @@
       return;
     }
     if (st.stream) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('cam-fallback').classList.remove('hidden'); return; }
+    $('cam-error-msg').textContent = I18n.t('camError');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('cam-error-msg').textContent = describeCameraError(null);
+      $('cam-fallback').classList.remove('hidden');
+      return;
+    }
     try {
-      const [rw, rh] = CAM_RES[st.cfg.cameraQuality] || CAM_RES.hd;
-      const fallbackConstraints = { video: { width: { ideal: rw }, height: { ideal: rh }, facingMode: 'user' }, audio: false };
-      let stream;
-      if (st.cfg.cameraDeviceId) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: st.cfg.cameraDeviceId }, width: { ideal: rw }, height: { ideal: rh } }, audio: false });
-        } catch (_devErr) {
-          stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-        }
-      } else {
-        stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-      }
-      if (st.stage === 'STANDBY') { stream.getTracks().forEach((t) => t.stop()); return; }
-      st.stream = stream; $('cam-video').srcObject = stream;
-      $('cam-video').style.transform = st.cfg.cameraMirror === false ? 'none' : 'scaleX(-1)';
-      $('cam-video').classList.remove('hidden'); $('demo-canvas').classList.add('hidden'); $('cam-fallback').classList.add('hidden');
-      await $('cam-video').play().catch(() => {});
+      const stream = await acquireCameraStream(st.cfg.cameraDeviceId, st.cfg.cameraQuality);
+      if (st.stage === 'STANDBY' || st.demo) { stream.getTracks().forEach((t) => t.stop()); return; }
+      st.stream = stream;
+      const vid = $('cam-video');
+      vid.srcObject = stream;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.style.transform = st.cfg.cameraMirror === false ? 'none' : 'scaleX(-1)';
+      vid.classList.remove('hidden'); $('demo-canvas').classList.add('hidden'); $('cam-fallback').classList.add('hidden');
+      await vid.play().catch(() => {});
       reportCameras();
-    } catch (_e) { $('cam-fallback').classList.remove('hidden'); }
+    } catch (err) {
+      $('cam-error-msg').textContent = describeCameraError(err);
+      $('cam-fallback').classList.remove('hidden');
+    }
   }
   function enterCaptureStage() {
     const total = st.captureMode === '4-direct' ? 4 : 6;
@@ -456,9 +494,11 @@
     }, 1000);
   }
   function enterStandby() {
-    st.runId += 1; st.isCapturing = false; st.session = null; st.retakeUsed = false;
+    st.runId += 1; st.isCapturing = false; st.session = null; st.retakeUsed = false; st.demo = isDemoParam;
     if (st.autoTimer) { clearInterval(st.autoTimer); st.autoTimer = null; }
     stopCamera(); clearShots();
+    $('cam-fallback').classList.add('hidden');
+    $('cam-error-msg').textContent = I18n.t('camError');
     $('processing-overlay').classList.add('hidden'); $('countdown-box').classList.add('hidden');
     setStage('STANDBY');
   }
@@ -686,34 +726,26 @@
   async function startSetupCamera() {
     stopSetupCamera();
     setSetupStatus('');
-    if (st.demo || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showSetupDemo('Demo Mode • 1280×720');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const msg = describeCameraError(null);
+      showSetupDemo('Demo • ' + msg);
+      setSetupStatus(msg, true);
       return;
     }
     $('setup-cam-meta').textContent = 'กำลังเปิดกล้อง...';
     const [rw, rh] = CAM_RES[setupDraft.cameraQuality] || CAM_RES.hd;
-    const fallbackConstraints = { video: { width: { ideal: rw }, height: { ideal: rh }, facingMode: 'user' }, audio: false };
     try {
-      let stream;
-      if (setupDraft.cameraDeviceId) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { deviceId: { exact: setupDraft.cameraDeviceId }, width: { ideal: rw }, height: { ideal: rh } },
-            audio: false
-          });
-        } catch (_devErr) {
-          stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-        }
-      } else {
-        stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
-      }
+      const stream = await acquireCameraStream(setupDraft.cameraDeviceId, setupDraft.cameraQuality);
       if ($('booth-setup-modal').classList.contains('hidden')) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
+      if (!isDemoParam) st.demo = false;
       st.setupStream = stream;
       const vid = $('setup-video');
       vid.srcObject = stream;
+      vid.muted = true;
+      vid.playsInline = true;
       const updateMeta = () => {
         const track = stream.getVideoTracks()[0];
         const lbl = (track && track.label) || 'Webcam';
@@ -725,9 +757,12 @@
       updateMeta();
       setSetupSnapMode(false);
       applySetupPreviewStyles();
+      reportCameras();
       refreshSetupCameras();
-    } catch (_e) {
-      showSetupDemo('โหมดจำลอง (ไม่พบกล้องเว็บแคม)');
+    } catch (err) {
+      const msg = describeCameraError(err);
+      showSetupDemo('โหมดจำลอง • ' + msg);
+      setSetupStatus(msg, true);
     }
   }
   function openBoothSetupModal() {
@@ -832,7 +867,7 @@
   $('setup-pin-modal').onclick = (e) => { if (e.target === $('setup-pin-modal')) closeSetupPinModal(); };
   $('setup-pin-confirm').onclick = submitSetupPin;
   $('setup-cam-device').onchange = (e) => { setupDraft.cameraDeviceId = e.target.value; startSetupCamera(); };
-  $('setup-cam-refresh').onclick = () => refreshSetupCameras();
+  $('setup-cam-refresh').onclick = () => { refreshSetupCameras(); if (!st.setupStream) startSetupCamera(); };
   $('setup-cam-quality').onchange = (e) => { setupDraft.cameraQuality = e.target.value; startSetupCamera(); };
   $('setup-cam-mirror').onchange = (e) => { setupDraft.cameraMirror = e.target.checked; applySetupPreviewStyles(); };
   $('setup-guide-toggle').onchange = (e) => { $('setup-guide').classList.toggle('hidden', !e.target.checked); };
@@ -859,6 +894,7 @@
   $('setup-close-btn').onclick = closeBoothSetupModal;
   $('booth-setup-modal').onclick = (e) => { if (e.target === $('booth-setup-modal')) closeBoothSetupModal(); };
 
+  $('btn-retry-cam').onclick = () => { st.demo = false; startCamera(); };
   $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
   $('btn-start-shoot').onclick = runCaptureSequence;
   $('btn-retake').onclick = () => { st.retakeUsed = true; clearShots(); enterCaptureStage(); };
