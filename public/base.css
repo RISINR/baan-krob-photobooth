@@ -2,6 +2,7 @@
   color-scheme: dark;
   --font-sans: 'IBM Plex Sans Thai', 'Noto Sans Lao', 'Microsoft YaHei', system-ui, sans-serif;
   --font-display: 'Prompt', 'IBM Plex Sans Thai', 'Noto Sans Lao', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, 'IBM Plex Sans Thai', 'Noto Sans Lao', monospace;
   --bg: #171312; --surface: #231d1b; --surface-2: #302824; --ink: #fcf7f0; --muted: #d1c3b6;
   --accent: #ffd166; --accent-ink: #24190e; --border: #463a34; --border-w: 1.5px; --radius: 6px; --radius-sm: 4px;
   --butter: #ffe599; --blush: #ff9ebb; --mint: #7ee0c6; --lip: #c89420; --lip-soft: #14100e;
@@ -28,6 +29,7 @@
 html {
   accent-color: var(--accent);
   scrollbar-color: var(--border) var(--surface);
+  scrollbar-width: thin;
 }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 html, body {
@@ -82,6 +84,7 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes devSlide { 0%, 15% { transform: translateY(-32px) rotate(-2deg); opacity: 0.4; } 55%, 85% { transform: translateY(6px) rotate(1deg); opacity: 1; } 100% { transform: translateY(-32px) rotate(-2deg); opacity: 0.4; } }
 @keyframes sparkle { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.12); } }
 @keyframes softPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.72; transform: scale(0.97); } }
+@keyframes recBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

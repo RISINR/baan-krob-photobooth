@@ -18,6 +18,8 @@ const STARTER_FRAME_SPECS = [
 ];
 
 const STARTER_SEED_VERSION = 5;
+const PAYMENT_METHODS = new Set(['cash', 'transfer', 'free']);
+const resolvePaymentMethod = (pm, revenue) => (PAYMENT_METHODS.has(pm) ? pm : (Number(revenue) === 0 ? 'free' : 'cash'));
 const emptyTotals = () => ({ sessionsCount: 0, printsCount: 0, revenue: 0, cost: 0, profit: 0 });
 const emptyDb = () => ({ frames: [], starterSeedVersion: 0, sessions: [], ledger: [], peers: [], printJobs: [], daily: {}, totals: emptyTotals() });
 const getLocalDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -31,6 +33,7 @@ function toLedgerEntry(s) {
     id: s.id, boothId: s.boothId || 'booth-1', createdAt: s.createdAt || dt.toISOString(), date, hour,
     copiesRequested: Number(s.copiesRequested ?? s.printCount) || 0, printCount: Number(s.printCount) || 0,
     revenue, cost, profit: s.profit !== undefined ? Number(s.profit) : revenue - cost,
+    paymentMethod: resolvePaymentMethod(s.paymentMethod, revenue),
     frameName: s.frameName || '', filter: s.filter || 'natural', layout: s.layout || '4-grid'
   };
 }
@@ -151,7 +154,8 @@ function createStorage({ dataDir, starterFramesDir }) {
     },
     addSession(session) {
       const rev = Number(session.revenue) || 0, cost = Number(session.cost) || 0;
-      const rec = { ...session, revenue: rev, cost, profit: rev - cost };
+      const paymentMethod = resolvePaymentMethod(session.paymentMethod, rev);
+      const rec = { ...session, paymentMethod, revenue: rev, cost, profit: rev - cost };
       db.sessions.unshift(rec);
       db.ledger.unshift(toLedgerEntry(rec));
       if (db.ledger.length > 10000) db.ledger.length = 10000;
@@ -189,12 +193,20 @@ function createStorage({ dataDir, starterFramesDir }) {
         if (range === 'today') return r.date === todayStr;
         if (range === 'month') return (r.date || '').startsWith(monthStr);
         return (r.date || '') >= cutoffStr;
-      });
+      }).map((r) => ({ ...r, paymentMethod: resolvePaymentMethod(r.paymentMethod, r.revenue) }));
       const summary = emptyTotals();
+      const byPayment = {
+        cash: { count: 0, revenue: 0 },
+        transfer: { count: 0, revenue: 0 },
+        free: { count: 0, revenue: 0 }
+      };
       const seriesMap = new Map(), frameMap = new Map(), filterMap = new Map(), hourCounts = Array(24).fill(0);
       for (const r of rows) {
         summary.sessionsCount += 1; summary.printsCount += r.printCount;
         summary.revenue += r.revenue; summary.cost += r.cost; summary.profit += r.profit;
+        const pm = byPayment[r.paymentMethod] ? r.paymentMethod : 'cash';
+        byPayment[pm].count += 1;
+        byPayment[pm].revenue += r.revenue;
         const h = Math.max(0, Math.min(23, Number(r.hour) || 0));
         hourCounts[h] += 1;
         const sKey = range === 'today' ? `${String(h).padStart(2, '0')}:00` : range === 'all' ? (r.date || '').slice(0, 7) : r.date;
@@ -205,11 +217,12 @@ function createStorage({ dataDir, starterFramesDir }) {
         if (r.filter) filterMap.set(r.filter, (filterMap.get(r.filter) || 0) + 1);
       }
       summary.avgRevenue = summary.sessionsCount ? Math.round(summary.revenue / summary.sessionsCount) : 0;
+      summary.byPayment = byPayment;
       const series = [...seriesMap.values()].sort((a, b) => a.key.localeCompare(b.key));
       const topFrames = [...frameMap.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 5);
       const topFilters = [...filterMap.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count);
       const byHour = hourCounts.map((count, hour) => ({ hour, count })).filter((x) => x.count > 0);
-      return { summary, series, byHour, topFrames, topFilters, rows: rows.slice(0, 50), allRows: rows };
+      return { summary, byPayment, series, byHour, topFrames, topFilters, rows: rows.slice(0, 50), allRows: rows };
     },
     getDiskUsage() {
       const totalBytes = dirSizeBytes(sessionsDir);

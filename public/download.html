@@ -11,6 +11,10 @@
 <body>
   <div class="dl-wrap">
     <header class="dl-head">
+      <div class="dl-os-bar" aria-hidden="true">
+        <span class="dl-os-badge"><span class="dl-rec-dot"></span>DIGITAL SLEEVE // LAB</span>
+        <span class="dl-os-code">35MM ARCHIVE</span>
+      </div>
       <div class="dl-head-top">
         <div class="dl-brand-row">
           <svg class="dl-head-icon" viewBox="0 0 28 24" width="26" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -20,7 +24,7 @@
           </svg>
           <h1 id="dl-shop">บ้านกรอบ อาร์ต แอนด์ เฟรม</h1>
         </div>
-        <button type="button" class="btn dl-lang-btn" id="dl-lang-btn">
+        <button type="button" class="btn dl-lang-btn" id="dl-lang-btn" aria-haspopup="dialog">
           <span id="dl-lang-flag"></span>
           <span id="dl-lang-code">TH</span>
         </button>
@@ -34,19 +38,27 @@
     </section>
 
     <section class="dl-card dl-center hidden" id="dl-error">
+      <div class="dl-index-row" aria-hidden="true">
+        <span class="dl-index-tag">ERR // 404</span>
+      </div>
       <h2 data-i18n="dlNotFound">ไม่พบรอบถ่ายรูปนี้</h2>
       <p class="dl-sub" id="dl-err-msg" data-i18n="dlNotFoundSub">ลิงก์อาจไม่ถูกต้องหรือข้อมูลถูกลบแล้ว กรุณาติดต่อเคาน์เตอร์</p>
     </section>
 
     <main class="dl-content hidden" id="dl-content">
-      <div class="dl-meta">
-        <span class="pill" id="dl-frame"></span>
-        <span class="pill" id="dl-time"></span>
+      <div class="dl-meta" aria-label="Session details">
+        <span class="pill dl-meta-pill" id="dl-frame"></span>
+        <span class="pill dl-meta-pill" id="dl-time"></span>
       </div>
 
       <section class="dl-card dl-taped">
-        <div class="dl-card-head"><h2 data-i18n="tabPhoto">ภาพพิมพ์ A6</h2></div>
-        <div class="dl-media"><img id="dl-photo-img" alt="A6"></div>
+        <div class="dl-card-head">
+          <span class="dl-index-tag" aria-hidden="true">01 / A6 PRINT</span>
+          <h2 data-i18n="tabPhoto">ภาพพิมพ์ A6</h2>
+        </div>
+        <div class="dl-media dl-viewfinder">
+          <img id="dl-photo-img" alt="A6">
+        </div>
         <div class="dl-btn-stack">
           <a class="btn btn-primary dl-full" id="dl-photo-btn" href="#" download data-i18n="dlPhotoBtn">บันทึกรูปภาพ (A6)</a>
           <button type="button" class="btn dl-full hidden" id="dl-share-btn" data-i18n="dlShareBtn">แชร์ / ส่งลงมือถือ</button>
@@ -55,21 +67,34 @@
       </section>
 
       <section class="dl-card">
-        <div class="dl-card-head"><h2 data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</h2></div>
-        <div class="dl-media"><img id="dl-gif-img" alt="GIF"></div>
+        <div class="dl-card-head">
+          <span class="dl-index-tag" aria-hidden="true">02 / LIVE GIF</span>
+          <h2 data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</h2>
+        </div>
+        <div class="dl-media dl-viewfinder dl-media-gif">
+          <img id="dl-gif-img" alt="GIF">
+        </div>
         <a class="btn dl-full" id="dl-gif-btn" href="#" download data-i18n="dlGifBtn">บันทึกภาพเคลื่อนไหว (GIF)</a>
       </section>
 
-      <section class="dl-card">
-        <h2 id="dl-raw-title" class="dl-raw-title" data-i18n="dlRawTitle">ภาพต้นฉบับ</h2>
-        <div class="dl-raw-grid" id="dl-raw-grid"></div>
+      <section class="dl-card dl-contact-sheet">
+        <div class="dl-card-head">
+          <span class="dl-index-tag" aria-hidden="true">03 / CONTACT SHEET</span>
+          <h2 id="dl-raw-title" class="dl-raw-title" data-i18n="dlRawTitle">ภาพต้นฉบับ</h2>
+        </div>
+        <div class="dl-film-strip">
+          <div class="dl-raw-grid" id="dl-raw-grid"></div>
+        </div>
       </section>
     </main>
   </div>
 
-  <div class="dl-overlay hidden" id="dl-lang-modal">
+  <div class="dl-overlay hidden" id="dl-lang-modal" role="dialog" aria-modal="true" aria-labelledby="dl-lang-modal-title">
     <div class="dl-card dl-modal">
-      <div class="dl-modal-top"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><button type="button" class="btn dl-lang-btn" id="dl-lang-close" data-i18n="closeBtn">ปิด</button></div>
+      <div class="dl-modal-top">
+        <h3 id="dl-lang-modal-title" data-i18n="chooseLang">เลือกภาษา / Language</h3>
+        <button type="button" class="btn dl-lang-btn" id="dl-lang-close" data-i18n="closeBtn">ปิด</button>
+      </div>
       <div class="dl-lang-grid" id="dl-lang-grid"></div>
     </div>
   </div>

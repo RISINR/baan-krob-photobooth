@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 
 const STATES = { STANDBY: 'STANDBY', UNLOCKED: 'UNLOCKED', CAPTURING: 'CAPTURING', PROCESSING: 'PROCESSING', RESULT: 'RESULT' };
+const PAYMENT_METHODS = new Set(['cash', 'transfer', 'free']);
 const stateErr = (message, statusCode = 409) => Object.assign(new Error(message), { statusCode });
 
 function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
@@ -42,16 +43,25 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
   return {
     STATES, getState: () => state, getSnapshot, remainingSeconds, dispose: clearTimers,
     setLastCompletedSession: (s) => { lastCompletedSession = s ? { ...s } : null; },
-    unlock({ copies = 1, revenue, idleTimeoutSeconds = 180 } = {}) {
+    unlock({ copies = 1, revenue, paymentMethod, idleTimeoutSeconds = 180 } = {}) {
       if (state !== STATES.STANDBY) throw stateErr(`ไม่สามารถปลดล็อกได้ในสถานะ ${state}`, 409);
       const parsed = Number(copies);
       if (![0, 1, 2].includes(parsed)) throw stateErr('จำนวนใบพิมพ์ต้องเป็น 0, 1 หรือ 2 เท่านั้น', 400);
+      const hasRev = revenue !== undefined && Number.isFinite(Number(revenue));
+      const cleanRev = hasRev ? Math.max(0, Math.round(Number(revenue))) : undefined;
+      let resolvedPayment = cleanRev === 0 ? 'free' : 'cash';
+      if (paymentMethod !== undefined && paymentMethod !== null && String(paymentMethod).trim() !== '') {
+        const pm = String(paymentMethod).trim();
+        if (!PAYMENT_METHODS.has(pm)) throw stateErr('ช่องทางชำระเงินต้องเป็น cash, transfer หรือ free', 400);
+        resolvedPayment = pm;
+      }
       clearTimers();
       state = STATES.UNLOCKED;
       activeSession = {
         id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         copies: parsed,
-        ...(revenue !== undefined && Number.isFinite(Number(revenue)) ? { revenue: Math.max(0, Math.round(Number(revenue))) } : {}),
+        paymentMethod: resolvedPayment,
+        ...(hasRev ? { revenue: cleanRev } : {}),
         createdAt: new Date().toISOString(),
         status: STATES.UNLOCKED
       };

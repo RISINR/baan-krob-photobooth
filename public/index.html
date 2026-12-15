@@ -17,8 +17,12 @@
     <div class="conn-status" id="conn-status"><span class="conn-dot" id="conn-dot"></span><span id="conn-text">กำลังเชื่อมต่อ...</span></div>
 
     <section class="stage active" id="stage-standby">
-      <div class="standby-hero">
+      <div class="standby-hero vf-frame">
         <div class="standby-main">
+          <div class="cam-os-bar" aria-hidden="true">
+            <span class="os-tag is-live"><span class="os-led"></span>CAM-OS // STANDBY</span>
+            <span class="os-spec">A6 • 300DPI • LIVE-GIF</span>
+          </div>
           <div class="mascot-row" aria-hidden="true">
             <span class="sparkle-star s1">✦</span>
             <svg class="cam-mascot" viewBox="0 0 88 68" width="90" height="70" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -57,12 +61,12 @@
       <div class="capture-shell">
         <div class="cam-hud-top">
           <span class="pill" id="capture-shop-pill">บ้านกรอบ อาร์ต แอนด์ เฟรม</span>
-          <div class="hud-pills"><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
+          <div class="hud-pills"><span class="pill os-rec-pill" aria-hidden="true"><span class="os-rec-dot"></span>REC</span><span class="pill" id="capture-shot-pill">ช็อตที่ 1 / 6</span><span class="pill" id="capture-copies-pill">พิมพ์ 1 ใบ</span></div>
         </div>
-        <div class="cam-wrap">
+        <div class="cam-wrap vf-frame">
           <video id="cam-video" class="cam-feed" autoplay playsinline muted></video>
           <canvas id="demo-canvas" class="cam-feed hidden" width="1280" height="720"></canvas>
-          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cam-guide-label" data-i18n="camGuideLabel">จัดใบหน้าให้อยู่ในกรอบนี้</span><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
+          <div class="cam-guide" aria-hidden="true"><div class="cam-guide-inner"><span class="cam-guide-label" data-i18n="camGuideLabel">จัดใบหน้าให้อยู่ในกรอบนี้</span><span class="cam-guide-spec">AF • A6 PORTRAIT</span><span class="cg-tick tl"></span><span class="cg-tick tr"></span><span class="cg-tick bl"></span><span class="cg-tick br"></span></div></div>
           <div class="cam-fallback hidden" id="cam-fallback">
             <p id="cam-error-msg" data-i18n="camError">ไม่พบกล้องเว็บแคม หรือไม่ได้รับอนุญาตให้ใช้กล้อง</p>
             <div class="cam-fallback-actions">
@@ -96,7 +100,8 @@
           </div>
         </header>
         <div class="studio-layout">
-          <div class="studio-preview-pane">
+          <div class="studio-preview-pane vf-frame">
+            <span class="lcd-corner-tag" aria-hidden="true">LCD // A6</span>
             <canvas id="studio-canvas" width="420" height="592"></canvas>
             <div class="studio-canvas-meta" id="studio-canvas-meta" aria-live="polite"></div>
           </div>
@@ -151,7 +156,8 @@
           <span class="pill" id="result-autolock">กลับหน้าหลักใน 45 วินาที</span>
         </header>
         <div class="result-layout">
-          <div class="result-media-pane">
+          <div class="result-media-pane vf-frame">
+            <span class="lcd-corner-tag is-right" aria-hidden="true">OUT // READY</span>
             <div class="result-tabs">
               <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
               <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</button>
@@ -159,7 +165,7 @@
             <div class="result-view-box"><span class="res-spark s1" aria-hidden="true">✦</span><span class="res-spark s2" aria-hidden="true">✦</span><span class="res-spark s3" aria-hidden="true">♥</span><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
           </div>
           <div class="result-side-pane">
-            <div class="qr-box">
+            <div class="qr-box vf-frame">
               <span class="pill" data-i18n="qrBadge">สแกนรับไฟล์ลงมือถือ</span>
               <div class="wifi-remind-badge hidden" id="result-wifi-remind" data-i18n="wifiRemind">กรุณาเชื่อมต่อ Wi-Fi ของร้านก่อนสแกน QR</div>
               <div class="qr-pair" id="qr-pair">
@@ -176,7 +182,7 @@
     </section>
 
     <div class="overlay hidden" id="rules-modal" role="dialog" aria-modal="true" aria-labelledby="rules-title">
-      <div class="modal-card rules-modal-card">
+      <div class="modal-card rules-modal-card vf-frame">
         <div class="modal-top rules-head">
           <div class="rules-head-title">
             <h3 id="rules-title" data-i18n="rulesTitle">กติกาและขั้นตอนก่อนเริ่มถ่าย</h3>
@@ -230,7 +236,7 @@
         </div>
         <div class="setup-body">
           <div class="setup-preview-col">
-            <div class="setup-cam-box">
+            <div class="setup-cam-box vf-frame">
               <video id="setup-video" class="setup-feed" autoplay playsinline muted></video>
               <canvas id="setup-demo-canvas" class="setup-feed hidden" width="1280" height="720"></canvas>
               <img id="setup-snap-img" class="setup-feed setup-snap-img hidden" alt="Test snapshot">

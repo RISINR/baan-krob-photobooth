@@ -111,15 +111,26 @@ function createApp(options = {}) {
   };
   const requirePairingCode = (req, res, next) => (verifySecret(configManager.get().pairingCode, req.headers['x-pairing-code']) ? next() : fail(res, 401, 'รหัสจับคู่ตู้ไม่ถูกต้อง'));
   const defaultPriceForCopies = (copies, cfg = configManager.get()) => (copies === 2 ? cfg.price2Copies : copies === 1 ? cfg.price1Copy : cfg.priceDigital);
+  const ALLOWED_PAYMENT_METHODS = new Set(['cash', 'transfer', 'free']);
   const parseUnlockInput = (body = {}) => {
     const cfg = configManager.get(), copies = body.copies !== undefined ? Number(body.copies) : cfg.defaultCopies;
     let revenue = defaultPriceForCopies(copies, cfg);
-    if (body.priceOverride !== undefined && body.priceOverride !== '' && body.priceOverride !== null) {
+    const hasPriceOverride = body.priceOverride !== undefined && body.priceOverride !== '' && body.priceOverride !== null;
+    if (hasPriceOverride) {
       const ov = Number(body.priceOverride);
       if (!Number.isFinite(ov) || ov < 0 || ov > 100000) throw Object.assign(new Error('ราคาต้องเป็นตัวเลข 0–100000'), { statusCode: 400 });
       revenue = Math.round(ov);
     }
-    return { copies, revenue, idleTimeoutSeconds: cfg.idleTimeoutSeconds };
+    let paymentMethod = revenue === 0 ? 'free' : 'cash';
+    if (body.paymentMethod !== undefined && body.paymentMethod !== null && String(body.paymentMethod).trim() !== '') {
+      const pm = String(body.paymentMethod).trim();
+      if (!ALLOWED_PAYMENT_METHODS.has(pm)) {
+        throw Object.assign(new Error('ช่องทางชำระเงินต้องเป็น cash, transfer หรือ free'), { statusCode: 400 });
+      }
+      paymentMethod = pm;
+      if (pm === 'free' && !hasPriceOverride) revenue = 0;
+    }
+    return { copies, revenue, paymentMethod, idleTimeoutSeconds: cfg.idleTimeoutSeconds };
   };
 
   let server = null, wss = null;
@@ -314,11 +325,12 @@ function createApp(options = {}) {
 
     const printCount = finalPrint.printed ? activeSession.copies : 0;
     const revenue = activeSession.revenue !== undefined ? activeSession.revenue : defaultPriceForCopies(activeSession.copies, cfg);
+    const paymentMethod = ALLOWED_PAYMENT_METHODS.has(activeSession.paymentMethod) ? activeSession.paymentMethod : (revenue === 0 ? 'free' : 'cash');
     const cost = printCount * (Number(cfg.costPerPrint) || 0);
     const sessionRecord = {
       id: sessionId, boothId: cfg.boothId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
       layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
-      copiesRequested: activeSession.copies, printCount, revenue, cost, profit: revenue - cost, printMode: cfg.printMode,
+      copiesRequested: activeSession.copies, printCount, revenue, cost, profit: revenue - cost, paymentMethod, printMode: cfg.printMode,
       photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
       thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
       rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl,
@@ -472,10 +484,11 @@ function createApp(options = {}) {
     const range = ['today', '7d', '30d', 'month', 'all'].includes(req.query.range) ? req.query.range : '7d';
     const { allRows } = storage.getAnalytics(range);
     const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = ['วันที่,เวลา,รหัสรอบ,ตู้,ใบพิมพ์,รายรับ(บาท),ต้นทุน(บาท),กำไร(บาท),กรอบรูป,ฟิลเตอร์'];
+    const lines = ['วันที่,เวลา,รหัสรอบ,ตู้,ใบพิมพ์,รายรับ(บาท),ต้นทุน(บาท),กำไร(บาท),paymentMethod,กรอบรูป,ฟิลเตอร์'];
     for (const r of allRows) {
       const tm = new Date(r.createdAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-      lines.push([r.date, tm, r.id, r.boothId, r.printCount, r.revenue, r.cost, r.profit, r.frameName, r.filter].map(csvCell).join(','));
+      const pm = ALLOWED_PAYMENT_METHODS.has(r.paymentMethod) ? r.paymentMethod : (Number(r.revenue) === 0 ? 'free' : 'cash');
+      lines.push([r.date, tm, r.id, r.boothId, r.printCount, r.revenue, r.cost, r.profit, pm, r.frameName, r.filter].map(csvCell).join(','));
     }
     res.setHeader('Content-Disposition', `attachment; filename="baan-krob-analytics-${range}.csv"`);
     res.type('text/csv; charset=utf-8').send('\uFEFF' + lines.join('\r\n'));

@@ -276,6 +276,19 @@
       ctx.font = `600 ${Math.max(8, Math.round(24 * scale))}px "IBM Plex Sans Thai", sans-serif`;
       ctx.fillText(labelText, cx, py + badgeR * 0.95);
     }
+
+    if (isActive) {
+      const tk = Math.max(6, Math.round(22 * scale));
+      const pad = Math.max(3, Math.round(8 * scale));
+      ctx.strokeStyle = '#d95b3c';
+      ctx.lineWidth = Math.max(1.5, 4 * scale);
+      ctx.beginPath();
+      ctx.moveTo(dx + pad, dy + pad + tk); ctx.lineTo(dx + pad, dy + pad); ctx.lineTo(dx + pad + tk, dy + pad);
+      ctx.moveTo(dx + dw - pad - tk, dy + pad); ctx.lineTo(dx + dw - pad, dy + pad); ctx.lineTo(dx + dw - pad, dy + pad + tk);
+      ctx.moveTo(dx + pad, dy + dh - pad - tk); ctx.lineTo(dx + pad, dy + dh - pad); ctx.lineTo(dx + pad + tk, dy + dh - pad);
+      ctx.moveTo(dx + dw - pad - tk, dy + dh - pad); ctx.lineTo(dx + dw - pad, dy + dh - pad); ctx.lineTo(dx + dw - pad, dy + dh - pad - tk);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -298,9 +311,19 @@
 
     if (isPickStep) {
       ctx.save();
+      const m = 12 * scale;
+      const tk = Math.max(8, 28 * scale);
       ctx.strokeStyle = '#e5ded4';
       ctx.lineWidth = Math.max(1, 3 * scale);
-      ctx.strokeRect(12 * scale, 12 * scale, cv.width - 24 * scale, cv.height - 24 * scale);
+      ctx.strokeRect(m, m, cv.width - m * 2, cv.height - m * 2);
+      ctx.strokeStyle = '#a89f94';
+      ctx.lineWidth = Math.max(1.2, 3.5 * scale);
+      ctx.beginPath();
+      ctx.moveTo(m, m + tk); ctx.lineTo(m, m); ctx.lineTo(m + tk, m);
+      ctx.moveTo(cv.width - m - tk, m); ctx.lineTo(cv.width - m, m); ctx.lineTo(cv.width - m, m + tk);
+      ctx.moveTo(m, cv.height - m - tk); ctx.lineTo(m, cv.height - m); ctx.lineTo(m + tk, cv.height - m);
+      ctx.moveTo(cv.width - m - tk, cv.height - m); ctx.lineTo(cv.width - m, cv.height - m); ctx.lineTo(cv.width - m, cv.height - m - tk);
+      ctx.stroke();
       if (layoutDef.cutLineX) {
         ctx.setLineDash([Math.max(4, 12 * scale), Math.max(3, 10 * scale)]);
         ctx.strokeStyle = '#d4cbc0';
@@ -472,7 +495,8 @@
 
       updateCanvasMeta([
         I18n.t(getLayoutDef(st.layoutId).labelKey),
-        `${filledCount} / ${count}`
+        `${filledCount} / ${count}`,
+        'A6'
       ]);
 
       const pg = $('pick-grid');
@@ -489,7 +513,7 @@
         img.src = s.url;
         const num = document.createElement('span');
         num.className = 'shot-num';
-        num.textContent = String(idx + 1);
+        num.textContent = '#' + String(idx + 1).padStart(2, '0');
         const nodes = [img, num];
         if (pos >= 0) {
           const badge = document.createElement('span');
@@ -689,7 +713,7 @@
       const num = document.createElement('span');
       num.className = 'stepper-num';
       num.setAttribute('aria-hidden', 'true');
-      num.textContent = isDone ? '✓' : String(idx + 1);
+      num.textContent = isDone ? '✓' : String(idx + 1).padStart(2, '0');
       const lbl = document.createElement('span');
       lbl.textContent = I18n.t(step.titleKey).replace(/^\d+\.\s*/, '');
       item.replaceChildren(num, lbl);

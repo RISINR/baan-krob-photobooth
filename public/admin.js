@@ -3,7 +3,10 @@
 
   const TOKEN_KEY = 'bk_admin_token';
   const MODE_KEY = 'bk_admin_mode';
+  const POS_MODE_KEY = 'bk_pos_mode';
   const GALLERY_PAGE_SIZE = 24;
+  const PAYMENT_LABELS = { cash: ['เงินสด', 'pay-cash'], transfer: ['โอน', 'pay-transfer'], free: ['ฟรี', 'pay-free'] };
+  const PAYMENT_HINT_LABELS = { cash: 'เงินสด', transfer: 'โอน QR', free: 'ฟรี / โปรฯ' };
   const STATES = {
     STANDBY: ['พร้อมถ่าย (ล็อกอยู่)', ''], UNLOCKED: ['ปลดล็อกแล้ว', 'p-ok'],
     CAPTURING: ['กำลังถ่าย', 'p-warn'], PROCESSING: ['กำลังประมวลผล', 'p-warn'], RESULT: ['กำลังแสดงผลลัพธ์', 'p-ok'],
@@ -18,7 +21,7 @@
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
-    kioskCount: 0, copies: 1, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
+    kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
     frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
@@ -75,6 +78,58 @@
     if (btn) btn.title = next === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด';
   }
 
+  function applyPosMode(enabled) {
+    const on = Boolean(enabled);
+    S.posCompact = on;
+    document.body.classList.toggle('pos-compact', on);
+    try { localStorage.setItem(POS_MODE_KEY, on ? '1' : '0'); } catch {}
+    const btn = $('pos-mode-btn');
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  function renderPaymentSelector() {
+    document.querySelectorAll('[data-pay]').forEach((b) => {
+      const on = b.dataset.pay === S.paymentMethod;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  function setPaymentMethod(pm, { syncPrice = true } = {}) {
+    S.paymentMethod = ['cash', 'transfer', 'free'].includes(pm) ? pm : 'cash';
+    renderPaymentSelector();
+    if (syncPrice) {
+      if (S.paymentMethod === 'free') {
+        $('unlock-price').value = '0';
+      } else if ($('unlock-price').value === '' || Number($('unlock-price').value) === 0) {
+        $('unlock-price').value = String(defaultPrice(S.copies));
+      }
+    }
+    renderStatus();
+  }
+
+  function syncPaymentFromPrice(rawVal) {
+    if (rawVal === '') { renderStatus(); return; }
+    const n = Number(rawVal);
+    if (!Number.isFinite(n)) { renderStatus(); return; }
+    if (n === 0) setPaymentMethod('free', { syncPrice: false });
+    else if (n > 0 && S.paymentMethod === 'free') setPaymentMethod('cash', { syncPrice: false });
+    else renderStatus();
+  }
+
+  function selectCopies(copies) {
+    S.copies = Number(copies);
+    document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', Number(x.dataset.copies) === S.copies));
+    const price = defaultPrice(S.copies);
+    $('unlock-price').value = String(price);
+    if (price === 0) setPaymentMethod('free', { syncPrice: false });
+    else if (S.paymentMethod === 'free') setPaymentMethod('cash', { syncPrice: false });
+    else renderStatus();
+  }
+
   function renderStatus() {
     const [label, cls] = STATES[S.state] || STATES.STANDBY;
     $('state-pill').className = `pill ${cls}`;
@@ -90,7 +145,8 @@
     $('unlock-btn').disabled = !standby;
     if (standby) {
       $('active-badge').classList.add('hidden');
-      $('unlock-hint').textContent = `พร้อมปลดล็อก (${S.copies === 0 ? 'ไฟล์ดิจิทัล' : `พิมพ์ ${S.copies} ใบ`} • ${$('unlock-price').value || defaultPrice(S.copies)}฿)`;
+      const payLabel = PAYMENT_HINT_LABELS[S.paymentMethod] || 'เงินสด';
+      $('unlock-hint').textContent = `พร้อมปลดล็อก (${S.copies === 0 ? 'ไฟล์ดิจิทัล' : `พิมพ์ ${S.copies} ใบ`} • ${$('unlock-price').value || defaultPrice(S.copies)}฿ • ${payLabel})`;
     } else {
       const c = S.activeSession?.copies;
       $('active-badge').textContent = typeof c === 'number' ? (c === 0 ? 'ดิจิทัล' : `พิมพ์ ${c} ใบ`) : label;
@@ -197,8 +253,27 @@
     };
     renderBars($('an-frames'), d.topFrames, (x) => x.name);
     renderBars($('an-filters'), d.topFilters, (x) => FILTERS[x.id] || x.id);
+    const bp = d.byPayment || sum.byPayment || {};
+    const payBreakEl = $('an-pay-breakdown');
+    if (payBreakEl) {
+      const items = [
+        ['cash', 'เงินสด', 'pay-cash', true],
+        ['transfer', 'โอน QR', 'pay-transfer', true],
+        ['free', 'ฟรี / โปรฯ', 'pay-free', false],
+      ];
+      payBreakEl.innerHTML = items.map(([key, title, cls, showRev]) => {
+        const stat = bp[key] || { count: 0, revenue: 0 };
+        const count = Number(stat.count) || 0;
+        const rev = Number(stat.revenue) || 0;
+        return `<span class="pill pay-pill ${cls}">${esc(title)} ${count} รอบ${showRev ? ` (${rev}฿)` : ''}</span>`;
+      }).join('');
+    }
     const rows = d.rows || [];
-    $('an-table').innerHTML = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)} ${esc(fmtTime(r.createdAt))}</td><td>${esc(r.frameName || r.layout)}</td><td>${r.printCount}</td><td>${r.revenue}฿</td><td>${r.cost}฿</td><td><strong>${r.profit}฿</strong></td></tr>`).join('') : '<tr><td colspan="6" class="center muted">ยังไม่มีรายการ</td></tr>';
+    $('an-table').innerHTML = rows.length ? rows.map((r) => {
+      const pm = ['cash', 'transfer', 'free'].includes(r.paymentMethod) ? r.paymentMethod : (Number(r.revenue) === 0 ? 'free' : 'cash');
+      const [payLbl, payCls] = PAYMENT_LABELS[pm] || PAYMENT_LABELS.cash;
+      return `<tr><td>${esc(r.date)} ${esc(fmtTime(r.createdAt))}</td><td>${esc(r.frameName || r.layout)}</td><td><span class="pill pay-pill ${esc(payCls)}">${esc(payLbl)}</span></td><td>${r.printCount}</td><td>${r.revenue}฿</td><td>${r.cost}฿</td><td><strong>${r.profit}฿</strong></td></tr>`;
+    }).join('') : '<tr><td colspan="7" class="center muted">ยังไม่มีรายการ</td></tr>';
   }
 
   function renderPeers(d) {
@@ -316,7 +391,9 @@
         S.copies = st.defaultCopies;
         document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', Number(x.dataset.copies) === S.copies));
       }
-      $('unlock-price').value = String(defaultPrice(S.copies));
+      const initPrice = defaultPrice(S.copies);
+      $('unlock-price').value = String(initPrice);
+      syncPaymentFromPrice(initPrice);
       S.frames = fr.frames || []; renderFrames();
       S.printers = pr.printers || []; if (pr.selectedPrinter !== undefined) S.cfg.printerName = pr.selectedPrinter || ''; renderPrinters();
       S.jobs = jb.jobs || []; renderJobs();
@@ -362,7 +439,7 @@
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
   function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
   async function saveSettings(patch, okMsg) {
-    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); $('unlock-price').value = String(defaultPrice(S.copies)); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
+    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); const np = defaultPrice(S.copies); $('unlock-price').value = String(np); syncPaymentFromPrice(np); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
     catch (e) { toast(e.message, 'err'); }
   }
   async function doReprint(sessionId) {
@@ -391,6 +468,9 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (b.dataset.tab === 'analytics') refreshAnalytics().catch(() => {});
     }));
+    $('pos-mode-btn').addEventListener('click', () => {
+      applyPosMode(!document.body.classList.contains('pos-compact'));
+    });
     $('admin-mode-btn').addEventListener('click', () => {
       applyAdminMode(document.documentElement.dataset.adminMode === 'dark' ? 'light' : 'dark');
     });
@@ -399,18 +479,28 @@
       logout('');
     });
     $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
-    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => {
-      document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', x === b));
-      S.copies = Number(b.dataset.copies); $('unlock-price').value = String(defaultPrice(S.copies)); renderStatus();
-    }));
-    $('price-normal-btn').addEventListener('click', () => { $('unlock-price').value = String(defaultPrice(S.copies)); renderStatus(); });
-    $('price-free-btn').addEventListener('click', () => { $('unlock-price').value = '0'; renderStatus(); });
-    $('unlock-price').addEventListener('input', renderStatus);
+    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => selectCopies(b.dataset.copies)));
+    document.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => setPaymentMethod(b.dataset.pay, { syncPrice: true })));
+    $('price-normal-btn').addEventListener('click', () => {
+      const p = defaultPrice(S.copies);
+      $('unlock-price').value = String(p);
+      syncPaymentFromPrice(p);
+    });
+    $('price-free-btn').addEventListener('click', () => setPaymentMethod('free', { syncPrice: true }));
+    $('unlock-price').addEventListener('input', () => syncPaymentFromPrice($('unlock-price').value));
 
     $('unlock-btn').addEventListener('click', async () => {
       $('unlock-btn').disabled = true;
-      try { const d = await api('/api/admin/unlock', { method: 'POST', body: JSON.stringify({ copies: S.copies, priceOverride: $('unlock-price').value }) }); S.state = d.state || 'UNLOCKED'; if (d.session) S.activeSession = d.session; renderStatus(); toast('ปลดล็อกตู้แล้ว', 'ok'); }
-      catch (e) { toast(e.message, 'err'); api('/api/state').then(applyState).catch(() => {}); }
+      try {
+        const d = await api('/api/admin/unlock', {
+          method: 'POST',
+          body: JSON.stringify({ copies: S.copies, priceOverride: $('unlock-price').value, paymentMethod: S.paymentMethod })
+        });
+        S.state = d.state || 'UNLOCKED';
+        if (d.session) S.activeSession = d.session;
+        renderStatus();
+        toast('ปลดล็อกตู้แล้ว', 'ok');
+      } catch (e) { toast(e.message, 'err'); api('/api/state').then(applyState).catch(() => {}); }
     });
     $('reprint-latest-btn').addEventListener('click', () => doReprint(null));
     $('sm-reprint').addEventListener('click', () => S.modalSid && doReprint(S.modalSid));
@@ -539,9 +629,34 @@
     });
     document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => { $(n.dataset.close).classList.add('hidden'); document.body.classList.remove('modal-open'); }));
     $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; $('confirm-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); if (cb) await cb(); });
+
+    document.addEventListener('keydown', (e) => {
+      if ($('admin-app').classList.contains('hidden')) return;
+      if ($('tab-control').classList.contains('hidden')) return;
+      if (document.body.classList.contains('modal-open')) return;
+      if (!$('confirm-modal').classList.contains('hidden') || !$('session-modal').classList.contains('hidden')) return;
+      const t = e.target;
+      if (t && (t.matches('input, textarea, select') || t.isContentEditable)) return;
+
+      if (e.key === 'F1') { e.preventDefault(); selectCopies(1); return; }
+      if (e.key === 'F2') { e.preventDefault(); selectCopies(2); return; }
+      if (e.key === 'F3') { e.preventDefault(); selectCopies(0); return; }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        $('reset-btn').click();
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const active = document.activeElement;
+        if (active && active.closest('button:not([data-copies]):not([data-pay]):not(#unlock-btn), a, .tab-btn')) return;
+        e.preventDefault();
+        if (!$('unlock-btn').disabled) $('unlock-btn').click();
+      }
+    });
   }
 
   try { applyAdminMode(localStorage.getItem(MODE_KEY) || 'light'); } catch { applyAdminMode('light'); }
+  try { applyPosMode(localStorage.getItem(POS_MODE_KEY) === '1'); } catch { applyPosMode(false); }
   bindEvents();
   if (S.token) api('/api/admin/verify', { silentAuth: true }).then(enterApp).catch(() => logout(''));
 })();
