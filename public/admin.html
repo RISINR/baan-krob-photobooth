@@ -37,7 +37,7 @@
         <figure id="sm-gif-fig" class="sm-fig"><figcaption>ภาพเคลื่อนไหว GIF</figcaption><img id="sm-gif" alt="GIF" /></figure>
       </div>
       <div id="sm-raw-section" class="sm-raw-section">
-        <div class="sm-raw-label">ภาพต้นฉบับทั้ง 4 ช็อต</div>
+        <div id="sm-raw-label" class="sm-raw-label">ภาพต้นฉบับ</div>
         <div id="sm-raw-links" class="sm-raw-links"></div>
       </div>
       <div class="sm-foot">
@@ -271,9 +271,12 @@
                 </div>
                 <div>
                   <label class="lbl">รูปแบบเลย์เอาต์</label>
-                  <div class="grid-2" style="gap:8px">
+                  <div class="layout-pills">
+                    <label class="rad-pill"><input type="radio" name="layout" value="1-poster" /> โปสเตอร์ 1 ช่อง</label>
+                    <label class="rad-pill"><input type="radio" name="layout" value="2-grid" /> โปสการ์ด 2 ช่อง</label>
                     <label class="rad-pill"><input type="radio" name="layout" value="4-grid" checked /> 4 ช่อง A6</label>
                     <label class="rad-pill"><input type="radio" name="layout" value="dual-strip" /> สตริปคู่ 2x6</label>
+                    <label class="rad-pill rad-pill-wide"><input type="radio" name="layout" value="6-grid" /> 6 ช่อง A6</label>
                   </div>
                 </div>
                 <label class="upload-zone" for="frame-file">
@@ -370,18 +373,26 @@
 
           <div class="set-section">
             <aside class="set-aside">
-              <h2>3. ผลลัพธ์ GIF &amp; เวลาล็อก</h2>
-              <p>ตั้งค่าการสร้าง GIF การประทับวันที่ และเวลาล็อกหน้าจออัตโนมัติ</p>
+              <h2>3. ผลลัพธ์ Live GIF, กฎ &amp; เวลาแต่ละขั้นตอน</h2>
+              <p>ตั้งค่า Live Photo GIF ประทับวันที่ กฎก่อนถ่าย และเวลานับถอยหลังอัตโนมัติในแต่ละขั้นตอน</p>
             </aside>
             <div class="panel">
               <div class="grid-2">
-                <label class="toggle-row"><span>สร้างไฟล์เคลื่อนไหว GIF</span><input id="s-gifEnabled" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>สร้างภาพเคลื่อนไหว Live GIF</span><input id="s-gifEnabled" type="checkbox" checked /></label>
                 <label class="toggle-row"><span>ประทับวันที่บนภาพพิมพ์</span><input id="s-stampDate" type="checkbox" checked /></label>
                 <div><label class="lbl" for="s-defaultCopies">จำนวนพิมพ์เริ่มต้น</label><select id="s-defaultCopies" class="inp"><option value="1">1 ใบ</option><option value="2">2 ใบ</option><option value="0">ไฟล์ดิจิทัลเท่านั้น</option></select></div>
                 <div><label class="lbl" for="s-gifDelayMs">ความเร็ว GIF ต่อเฟรม (200–1500 ms)</label><input id="s-gifDelayMs" class="inp tnum" type="number" min="200" max="1500" step="50" /></div>
                 <div><label class="lbl" for="s-gifWidth">ความกว้างไฟล์ GIF</label><select id="s-gifWidth" class="inp"><option value="320">เล็กเบา 320px</option><option value="400">มาตรฐาน 400px</option><option value="540">คมชัด 540px</option></select></div>
+                <div><label class="lbl" for="s-rulesTimeoutSeconds">เวลานับถอยหลังหน้ากฎ (5–120 วิ)</label><input id="s-rulesTimeoutSeconds" class="inp tnum" type="number" min="5" max="120" /></div>
+                <div><label class="lbl" for="s-captureReadySeconds">รอหน้ากล้องพร้อมถ่าย (10–180 วิ)</label><input id="s-captureReadySeconds" class="inp tnum" type="number" min="10" max="180" /></div>
+                <div><label class="lbl" for="s-studioPickSeconds">ขั้น 1 เลือกรูปลงช่อง (15–300 วิ)</label><input id="s-studioPickSeconds" class="inp tnum" type="number" min="15" max="300" /></div>
+                <div><label class="lbl" for="s-studioDecorateSeconds">ขั้น 2 เลือกกรอบ &amp; ฟิลเตอร์ (15–300 วิ)</label><input id="s-studioDecorateSeconds" class="inp tnum" type="number" min="15" max="300" /></div>
                 <div><label class="lbl" for="s-autoLockSeconds">นับถอยหลังหน้าผลลัพธ์ (5–600 วิ)</label><input id="s-autoLockSeconds" class="inp tnum" type="number" min="5" max="600" /></div>
                 <div><label class="lbl" for="s-idleTimeoutSeconds">หมดอายุรอบอัตโนมัติ (30–1800 วิ)</label><input id="s-idleTimeoutSeconds" class="inp tnum" type="number" min="30" max="1800" /></div>
+              </div>
+              <div class="mt-sm">
+                <label class="lbl" for="s-boothRulesText">กฎและกติกาหน้าตู้ก่อนถ่าย (บรรทัดละ 1 ข้อ)</label>
+                <textarea id="s-boothRulesText" class="inp" rows="3" maxlength="800" placeholder="เว้นว่าง = ใช้กฎมาตรฐาน 4 ภาษาอัตโนมัติ (พิมพ์ทีละบรรทัดเพื่อกำหนดกฎเอง)"></textarea>
               </div>
             </div>
           </div>

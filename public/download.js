@@ -21,10 +21,20 @@
       renderRawLinks(currentSession);
     }
   }
+  function formatRawTitle(rawCount) {
+    const lang = I18n.getLang ? I18n.getLang() : 'th';
+    if (lang === 'en') return rawCount === 1 ? 'Original Shot (1)' : 'All ' + rawCount + ' Original Shots';
+    if (lang === 'zh') return '全部 ' + rawCount + ' 张原图';
+    if (lang === 'lo') return 'ຮູບຕົ້ນສະບັບທັງ ' + rawCount + ' ຊ໋ອດ';
+    return 'ภาพต้นฉบับทั้ง ' + rawCount + ' ช็อต';
+  }
   function renderRawLinks(s) {
     const grid = $('dl-raw-grid'), id = encodeURIComponent(s.id), urls = Array.isArray(s.rawUrls) ? s.rawUrls : [];
+    const rawCount = Math.max(1, Math.min(6, urls.length || (Array.isArray(s.rawFilenames) && s.rawFilenames.length) || 4));
+    const titleEl = $('dl-raw-title');
+    if (titleEl) titleEl.textContent = formatRawTitle(rawCount);
     grid.innerHTML = '';
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= rawCount; i++) {
       const box = document.createElement('div');
       box.className = 'dl-raw-item';
       box.innerHTML = '<img alt="Shot ' + i + '"><a class="btn" download></a>';

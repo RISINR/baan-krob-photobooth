@@ -353,6 +353,420 @@ function buildDualStripSvg() {
   `;
 }
 
+function buildMinimalCreamGridSvg() {
+  const slots = LAYOUTS['4-grid'].slots;
+  const slotFrames = slots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 4}" y="${s.y - 4}" width="${s.width + 8}" height="${s.height + 8}" fill="#E6DFD3"/>
+      <rect x="${s.x - 1}" y="${s.y - 1}" width="${s.width + 2}" height="${s.height + 2}" fill="#B9AE9B"/>
+      <text x="${s.x + 8}" y="${s.y - 10}" font-family="Courier New, monospace" font-size="13" letter-spacing="2" fill="#8C8272">0${i + 1}</text>
+    `
+    )
+    .join('\n');
+
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <defs>
+      <linearGradient id="minCreamBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#FAF8F4"/>
+        <stop offset="100%" stop-color="#F2EDE4"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="url(#minCreamBg)"/>
+    <rect x="24" y="24" width="${CANVAS_WIDTH - 48}" height="${CANVAS_HEIGHT - 48}" fill="none" stroke="#C8BFA8" stroke-width="1.5"/>
+
+    <!-- Minimalist Museum Header -->
+    <text x="60" y="76" font-family="Georgia, Times New Roman, serif" font-size="30" letter-spacing="8" fill="#2A2622">BAAN KROB</text>
+    <text x="1180" y="76" text-anchor="end" font-family="Courier New, monospace" font-size="15" letter-spacing="3" fill="#7D7466">STUDIO ARCHIVE • 04</text>
+    <line x1="60" y1="98" x2="1180" y2="98" stroke="#D5CCB9" stroke-width="1.5"/>
+    <text x="60" y="128" font-family="Arial, Helvetica, sans-serif" font-size="13" letter-spacing="5" fill="#8E8475">MINIMAL EDITION • FINE ART PHOTOBOOTH</text>
+
+    ${slotFrames}
+
+    <!-- Minimalist Footer -->
+    <line x1="60" y1="1578" x2="1180" y2="1578" stroke="#D5CCB9" stroke-width="1.5"/>
+    <text x="60" y="1624" font-family="Georgia, Times New Roman, serif" font-size="22" letter-spacing="4" fill="#2A2622">MEMORIES IN FRAME</text>
+    <text x="60" y="1654" font-family="Arial, Helvetica, sans-serif" font-size="13" letter-spacing="4" fill="#8C8272">LOEI • HANDCRAFTED STUDIO PRINT</text>
+    <circle cx="1168" cy="1622" r="10" fill="none" stroke="#B9AE9B" stroke-width="1.5"/>
+    <circle cx="1168" cy="1622" r="3" fill="#B9AE9B"/>
+  </svg>
+  `;
+}
+
+function buildSparkle(cx, cy, r, color) {
+  return `<path d="M ${cx} ${cy - r} Q ${cx} ${cy} ${cx + r} ${cy} Q ${cx} ${cy} ${cx} ${cy + r} Q ${cx} ${cy} ${cx - r} ${cy} Q ${cx} ${cy} ${cx} ${cy - r} Z" fill="${color}"/>`;
+}
+
+function buildPastelCuteGridSvg() {
+  const slots = LAYOUTS['4-grid'].slots;
+  const pastels = ['#FF9BB3', '#9EC5FF', '#FFD07B', '#B8A4FF'];
+  const slotFrames = slots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 10}" y="${s.y - 10}" width="${s.width + 20}" height="${s.height + 20}" rx="18" fill="#FFFFFF"/>
+      <rect x="${s.x - 6}" y="${s.y - 6}" width="${s.width + 12}" height="${s.height + 12}" rx="14" fill="${pastels[i]}"/>
+    `
+    )
+    .join('\n');
+
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <defs>
+      <linearGradient id="pastelBg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#FFF2F6"/>
+        <stop offset="50%" stop-color="#FFF9EC"/>
+        <stop offset="100%" stop-color="#EFF5FF"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="url(#pastelBg)"/>
+    <rect x="22" y="22" width="${CANVAS_WIDTH - 44}" height="${CANVAS_HEIGHT - 44}" rx="28" fill="none" stroke="#F8B4C8" stroke-width="4" stroke-dasharray="16 10"/>
+
+    <!-- Cute Pastel Header -->
+    <rect x="330" y="46" width="580" height="58" rx="29" fill="#FFFFFF" stroke="#FF9BB3" stroke-width="3"/>
+    <text x="620" y="84" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="bold" letter-spacing="4" fill="#E85A83">
+      SWEET SNAP STUDIO
+    </text>
+    <text x="620" y="136" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" letter-spacing="5" fill="#8C7AA8">
+      PASTEL EDITION • BAAN KROB
+    </text>
+
+    <!-- Sparkle & Confetti Accents (safely outside slots) -->
+    ${buildSparkle(120, 78, 18, '#FF9BB3')}
+    ${buildSparkle(180, 108, 10, '#FFD07B')}
+    ${buildSparkle(1120, 78, 18, '#9EC5FF')}
+    ${buildSparkle(1060, 108, 10, '#B8A4FF')}
+    <circle cx="245" cy="64" r="7" fill="#FFD07B"/>
+    <circle cx="995" cy="64" r="7" fill="#FF9BB3"/>
+
+    ${slotFrames}
+
+    <!-- Cute Pastel Footer -->
+    <rect x="260" y="1576" width="720" height="72" rx="36" fill="#FFFFFF" stroke="#B8A4FF" stroke-width="3"/>
+    <text x="620" y="1619" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="bold" letter-spacing="3" fill="#6F5B95">
+      BEST DAY EVER • PHOTO ARCHIVE
+    </text>
+    ${buildSparkle(160, 1612, 16, '#FFD07B')}
+    ${buildSparkle(1080, 1612, 16, '#FF9BB3')}
+    <circle cx="215" cy="1635" r="6" fill="#9EC5FF"/>
+    <circle cx="1025" cy="1635" r="6" fill="#FFD07B"/>
+  </svg>
+  `;
+}
+
+function buildSprocketColumn(x, yStart, yEnd, step = 44) {
+  const holes = [];
+  for (let y = yStart; y <= yEnd; y += step) {
+    holes.push(`<rect x="${x}" y="${y}" width="18" height="24" rx="4" fill="#F2EDE4" opacity="0.88"/>`);
+  }
+  return holes.join('');
+}
+
+function buildRetroFilmStripSide(offsetX, slots) {
+  const centerX = offsetX + 310;
+  const sideSlots = slots.filter((s) => s.x >= offsetX && s.x < offsetX + 620);
+
+  const slotFrames = sideSlots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 4}" y="${s.y - 4}" width="${s.width + 8}" height="${s.height + 8}" fill="#0B0B0C" stroke="#D99B38" stroke-width="1.5"/>
+      <text x="${s.x + 6}" y="${s.y - 8}" font-family="Courier New, monospace" font-size="12" font-weight="bold" fill="#E39D34">${i + 1}A</text>
+      <text x="${s.x + s.width - 6}" y="${s.y - 8}" text-anchor="end" font-family="Courier New, monospace" font-size="11" fill="#9C8E7A">ISO 400</text>
+    `
+    )
+    .join('\n');
+
+  return `
+    ${buildSprocketColumn(offsetX + 12, 36, CANVAS_HEIGHT - 60)}
+    ${buildSprocketColumn(offsetX + 590, 36, CANVAS_HEIGHT - 60)}
+    <text x="${centerX}" y="50" text-anchor="middle" font-family="Courier New, monospace" font-size="22" font-weight="bold" letter-spacing="4" fill="#E39D34">
+      35MM FILM • 400TX
+    </text>
+    <text x="${centerX}" y="72" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" letter-spacing="3" fill="#B5AA99">
+      BAAN KROB DARKROOM
+    </text>
+    ${slotFrames}
+    <text x="${centerX}" y="1608" text-anchor="middle" font-family="Courier New, monospace" font-size="24" font-weight="bold" letter-spacing="3" fill="#F5EFE6">
+      BAAN KROB 35MM
+    </text>
+    <text x="${centerX}" y="1640" text-anchor="middle" font-family="Courier New, monospace" font-size="14" letter-spacing="2" fill="#E39D34">
+      SAFETY FILM • LOEI STUDIO
+    </text>
+    <rect x="${offsetX + 140}" y="1694" width="340" height="28" rx="4" fill="#F5EFE6" opacity="0.9"/>
+  `;
+}
+
+function buildRetroFilmStripSvg() {
+  const slots = LAYOUTS['dual-strip'].slots;
+  const cutX = LAYOUTS['dual-strip'].cutLineX;
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#1A1918"/>
+    ${buildRetroFilmStripSide(0, slots)}
+    ${buildRetroFilmStripSide(620, slots)}
+    <line x1="${cutX}" y1="0" x2="${cutX}" y2="${CANVAS_HEIGHT}" stroke="#E39D34" stroke-width="2" stroke-dasharray="12 10"/>
+    <rect x="${cutX - 16}" y="20" width="32" height="22" rx="4" fill="#1A1918" stroke="#E39D34" stroke-width="1.5"/>
+    <text x="${cutX}" y="35" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="bold" fill="#E39D34">CUT</text>
+  </svg>
+  `;
+}
+
+function buildY2kChromeStripSide(offsetX, slots) {
+  const centerX = offsetX + 310;
+  const sideSlots = slots.filter((s) => s.x >= offsetX && s.x < offsetX + 620);
+  const slotFrames = sideSlots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 6}" y="${s.y - 6}" width="${s.width + 12}" height="${s.height + 12}" rx="10" fill="${i % 2 === 0 ? '#FF47B6' : '#00D2FF'}"/>
+      <rect x="${s.x - 2}" y="${s.y - 2}" width="${s.width + 4}" height="${s.height + 4}" rx="6" fill="#FFFFFF"/>
+    `
+    )
+    .join('\n');
+
+  return `
+    <rect x="${offsetX + 16}" y="16" width="588" height="${CANVAS_HEIGHT - 32}" rx="20" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+    <rect x="${offsetX + 115}" y="32" width="390" height="44" rx="22" fill="#121226" stroke="#00D2FF" stroke-width="2.5"/>
+    <text x="${centerX}" y="61" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="bold" letter-spacing="4" fill="#FFFFFF">
+      Y2K POP 2026
+    </text>
+    ${buildSparkle(offsetX + 66, 54, 16, '#FF47B6')}
+    ${buildSparkle(offsetX + 554, 54, 16, '#00D2FF')}
+    ${slotFrames}
+    <rect x="${offsetX + 80}" y="1576" width="460" height="92" rx="18" fill="#121226" stroke="#FF47B6" stroke-width="2.5"/>
+    <text x="${centerX}" y="1616" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="bold" letter-spacing="3" fill="#00D2FF">
+      BAAN KROB CYBER
+    </text>
+    <text x="${centerX}" y="1648" text-anchor="middle" font-family="Courier New, monospace" font-size="14" font-weight="bold" letter-spacing="3" fill="#FFFFFF">
+      CHROME CLUB • LOEI
+    </text>
+    ${buildSparkle(offsetX + 54, 1622, 14, '#FFFFFF')}
+    ${buildSparkle(offsetX + 566, 1622, 14, '#FF47B6')}
+  `;
+}
+
+function buildY2kChromeStripSvg() {
+  const slots = LAYOUTS['dual-strip'].slots;
+  const cutX = LAYOUTS['dual-strip'].cutLineX;
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <defs>
+      <linearGradient id="y2kBg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#D8E8FF"/>
+        <stop offset="50%" stop-color="#EFE2FF"/>
+        <stop offset="100%" stop-color="#D2F4FF"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="url(#y2kBg)"/>
+    ${buildY2kChromeStripSide(0, slots)}
+    ${buildY2kChromeStripSide(620, slots)}
+    <line x1="${cutX}" y1="0" x2="${cutX}" y2="${CANVAS_HEIGHT}" stroke="#121226" stroke-width="2" stroke-dasharray="12 10"/>
+    <rect x="${cutX - 16}" y="20" width="32" height="22" rx="4" fill="#FFFFFF" stroke="#121226" stroke-width="1.5"/>
+    <text x="${cutX}" y="35" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="bold" fill="#121226">CUT</text>
+  </svg>
+  `;
+}
+
+function buildGalleryMagazinePosterSvg() {
+  const s = LAYOUTS['1-poster'].slots[0];
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#FAF7F0"/>
+    <rect x="26" y="26" width="${CANVAS_WIDTH - 52}" height="${CANVAS_HEIGHT - 52}" fill="none" stroke="#1B1917" stroke-width="4"/>
+    <rect x="34" y="34" width="${CANVAS_WIDTH - 68}" height="${CANVAS_HEIGHT - 68}" fill="none" stroke="#B68B40" stroke-width="1.5"/>
+
+    <!-- Magazine Masthead -->
+    <text x="620" y="122" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="90" font-weight="bold" letter-spacing="10" fill="#1B1917">
+      BAAN KROB
+    </text>
+    <line x1="90" y1="140" x2="1150" y2="140" stroke="#1B1917" stroke-width="2"/>
+    <text x="90" y="164" font-family="Courier New, monospace" font-size="15" font-weight="bold" letter-spacing="3" fill="#8C672A">ISSUE 05 • ART &amp; FRAME</text>
+    <text x="1150" y="164" text-anchor="end" font-family="Courier New, monospace" font-size="15" font-weight="bold" letter-spacing="3" fill="#1B1917">LOEI SPECIAL EDITION</text>
+
+    <!-- Single Poster Slot Border -->
+    <rect x="${s.x - 6}" y="${s.y - 6}" width="${s.width + 12}" height="${s.height + 12}" fill="#1B1917"/>
+    <rect x="${s.x - 2}" y="${s.y - 2}" width="${s.width + 4}" height="${s.height + 4}" fill="#B68B40"/>
+
+    <!-- Editorial Cover Footer -->
+    <text x="90" y="1564" font-family="Georgia, Times New Roman, serif" font-size="40" font-weight="bold" letter-spacing="2" fill="#1B1917">
+      THE PORTRAIT ISSUE
+    </text>
+    <text x="90" y="1604" font-family="Arial, Helvetica, sans-serif" font-size="18" letter-spacing="3" fill="#6B6258">
+      CAPTURED LIVE AT BAAN KROB STUDIO • LOEI THAILAND
+    </text>
+    <rect x="90" y="1628" width="210" height="36" fill="#1B1917"/>
+    <text x="195" y="1652" text-anchor="middle" font-family="Courier New, monospace" font-size="16" font-weight="bold" letter-spacing="2" fill="#FAF7F0">
+      COVER STAR ★
+    </text>
+  </svg>
+  `;
+}
+
+function buildPolaroidArchivePosterSvg() {
+  const s = LAYOUTS['1-poster'].slots[0];
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <defs>
+      <linearGradient id="polaroidBg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#EFE9DC"/>
+        <stop offset="100%" stop-color="#E5DDD0"/>
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="url(#polaroidBg)"/>
+
+    <!-- Instant Polaroid Card Backing -->
+    <rect x="52" y="92" width="${CANVAS_WIDTH - 104}" height="${CANVAS_HEIGHT - 160}" rx="8" fill="#D5CCC0"/>
+    <rect x="44" y="84" width="${CANVAS_WIDTH - 88}" height="${CANVAS_HEIGHT - 156}" rx="6" fill="#FDFBF6" stroke="#CFC6B8" stroke-width="2"/>
+
+    <text x="90" y="148" font-family="Courier New, monospace" font-size="16" font-weight="bold" letter-spacing="4" fill="#8C8070">
+      INSTANT ARCHIVE № 05
+    </text>
+    <text x="1150" y="148" text-anchor="end" font-family="Courier New, monospace" font-size="16" letter-spacing="3" fill="#8C8070">
+      600 • TYPE FILM
+    </text>
+
+    <!-- Polaroid Photo Inner Bevel -->
+    <rect x="${s.x - 4}" y="${s.y - 4}" width="${s.width + 8}" height="${s.height + 8}" fill="#2E2924"/>
+
+    <!-- Wide Polaroid Chin Caption -->
+    <text x="620" y="1576" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="38" font-style="italic" letter-spacing="2" fill="#2E2924">
+      Baan Krob Instant Memory
+    </text>
+    <text x="620" y="1620" text-anchor="middle" font-family="Courier New, monospace" font-size="16" letter-spacing="4" fill="#7D7265">
+      ART &amp; FRAME • LOEI RAJABHAT
+    </text>
+  </svg>
+  `;
+}
+
+function buildDuoPostcard2GridSvg() {
+  const slots = LAYOUTS['2-grid'].slots;
+  const slotFrames = slots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 8}" y="${s.y - 8}" width="${s.width + 16}" height="${s.height + 16}" fill="#2C3E35"/>
+      <rect x="${s.x - 3}" y="${s.y - 3}" width="${s.width + 6}" height="${s.height + 6}" fill="#D6B26E"/>
+      <text x="${s.x + 12}" y="${s.y - 14}" font-family="Courier New, monospace" font-size="13" font-weight="bold" letter-spacing="2" fill="#6F7D73">FRAME 0${i + 1}</text>
+    `
+    )
+    .join('\n');
+
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#F6F3EC"/>
+    <rect x="24" y="24" width="${CANVAS_WIDTH - 48}" height="${CANVAS_HEIGHT - 48}" fill="none" stroke="#2C3E35" stroke-width="3"/>
+    <rect x="34" y="34" width="${CANVAS_WIDTH - 68}" height="${CANVAS_HEIGHT - 68}" fill="none" stroke="#D6B26E" stroke-width="1.5"/>
+
+    <!-- Postcard Header -->
+    <text x="90" y="96" font-family="Georgia, Times New Roman, serif" font-size="36" font-weight="bold" letter-spacing="5" fill="#2C3E35">
+      DUO POSTCARD
+    </text>
+    <text x="90" y="128" font-family="Arial, Helvetica, sans-serif" font-size="15" letter-spacing="4" fill="#7A867C">
+      GALLERY EDITION • BAAN KROB
+    </text>
+
+    <!-- Postage Stamp Motif -->
+    <rect x="1030" y="54" width="120" height="86" fill="#FAF7F0" stroke="#2C3E35" stroke-width="2" stroke-dasharray="6 4"/>
+    <circle cx="1090" cy="97" r="24" fill="none" stroke="#C55A43" stroke-width="2"/>
+    <text x="1090" y="102" text-anchor="middle" font-family="Courier New, monospace" font-size="13" font-weight="bold" fill="#C55A43">LOEI</text>
+
+    ${slotFrames}
+
+    <!-- Postcard Footer -->
+    <line x1="90" y1="1560" x2="1150" y2="1560" stroke="#D6B26E" stroke-width="1.5"/>
+    <text x="90" y="1612" font-family="Georgia, Times New Roman, serif" font-size="28" font-weight="bold" letter-spacing="3" fill="#2C3E35">
+      GREETINGS FROM BAAN KROB
+    </text>
+    <text x="90" y="1646" font-family="Courier New, monospace" font-size="15" letter-spacing="3" fill="#6F7D73">
+      FINE ART &amp; FRAMING • DOUBLE SNAP
+    </text>
+  </svg>
+  `;
+}
+
+function buildFilmContact2GridSvg() {
+  const slots = LAYOUTS['2-grid'].slots;
+  const slotFrames = slots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 4}" y="${s.y - 4}" width="${s.width + 8}" height="${s.height + 8}" fill="#08080A" stroke="#E08E36" stroke-width="2"/>
+      <text x="${s.x}" y="${s.y - 12}" font-family="Courier New, monospace" font-size="14" font-weight="bold" letter-spacing="2" fill="#E08E36">SCENE 0${i + 1} • 35MM CINEMA</text>
+      <text x="${s.x + s.width}" y="${s.y - 12}" text-anchor="end" font-family="Courier New, monospace" font-size="13" fill="#8A857C">24FPS / A6</text>
+    `
+    )
+    .join('\n');
+
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#141416"/>
+    ${buildSprocketColumn(26, 32, CANVAS_HEIGHT - 56, 48)}
+    ${buildSprocketColumn(CANVAS_WIDTH - 44, 32, CANVAS_HEIGHT - 56, 48)}
+
+    <text x="620" y="88" text-anchor="middle" font-family="Courier New, monospace" font-size="34" font-weight="bold" letter-spacing="6" fill="#F2EDE4">
+      CINEMA CONTACT SHEET
+    </text>
+    <text x="620" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" letter-spacing="5" fill="#E08E36">
+      BAAN KROB DARKROOM • KODAK VISION
+    </text>
+
+    ${slotFrames}
+
+    <text x="90" y="1584" font-family="Courier New, monospace" font-size="26" font-weight="bold" letter-spacing="4" fill="#F2EDE4">
+      BAAN KROB STUDIO
+    </text>
+    <text x="90" y="1622" font-family="Courier New, monospace" font-size="15" letter-spacing="3" fill="#9E978B">
+      ANALOG CONTACT PRINT • LOEI
+    </text>
+    <rect x="930" y="1672" width="230" height="44" rx="6" fill="#F2EDE4" opacity="0.92"/>
+  </svg>
+  `;
+}
+
+function buildStreetCollage6GridSvg() {
+  const slots = LAYOUTS['6-grid'].slots;
+  const accents = ['#FF4D4D', '#2563EB', '#F59E0B', '#10B981', '#EC4899', '#1E1B18'];
+  const slotFrames = slots
+    .map(
+      (s, i) => `
+      <rect x="${s.x - 6}" y="${s.y - 6}" width="${s.width + 12}" height="${s.height + 12}" fill="#1E1B18"/>
+      <rect x="${s.x - 3}" y="${s.y - 3}" width="${s.width + 6}" height="${s.height + 6}" fill="${accents[i]}"/>
+    `
+    )
+    .join('\n');
+
+  return `
+  <svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}">
+    <rect x="0" y="0" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" fill="#F7F4EC"/>
+    <rect x="20" y="20" width="${CANVAS_WIDTH - 40}" height="${CANVAS_HEIGHT - 40}" fill="none" stroke="#1E1B18" stroke-width="4"/>
+
+    <!-- Top Studio Collage Banner -->
+    <rect x="60" y="46" width="210" height="46" fill="#FF4D4D"/>
+    <text x="165" y="77" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="bold" letter-spacing="2" fill="#FFFFFF">6-SHOT MIX</text>
+    <text x="640" y="80" text-anchor="middle" font-family="Impact, Arial Black, Arial, sans-serif" font-size="40" letter-spacing="4" fill="#1E1B18">
+      STUDIO COLLAGE
+    </text>
+    <rect x="970" y="46" width="210" height="46" fill="#2563EB"/>
+    <text x="1075" y="77" text-anchor="middle" font-family="Courier New, monospace" font-size="20" font-weight="bold" letter-spacing="2" fill="#FFFFFF">BAAN KROB</text>
+    <text x="620" y="132" text-anchor="middle" font-family="Courier New, monospace" font-size="16" font-weight="bold" letter-spacing="4" fill="#5C564E">
+      /// EVERY MOMENT IN ONE FRAME • LOEI ///
+    </text>
+
+    ${slotFrames}
+
+    <!-- Bottom Collage Strip -->
+    <rect x="60" y="1568" width="1120" height="78" fill="#1E1B18"/>
+    <rect x="74" y="1580" width="22" height="54" fill="#FF4D4D"/>
+    <rect x="104" y="1580" width="22" height="54" fill="#F59E0B"/>
+    <rect x="134" y="1580" width="22" height="54" fill="#2563EB"/>
+    <text x="620" y="1615" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" letter-spacing="4" fill="#F7F4EC">
+      BAAN KROB ART &amp; FRAME • 6-GRID
+    </text>
+    <text x="1160" y="1614" text-anchor="end" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#F59E0B">
+      2026
+    </text>
+  </svg>
+  `;
+}
+
 async function generateStarterFrames() {
   fs.mkdirSync(FRAMES_DIR, { recursive: true });
 
@@ -371,6 +785,51 @@ async function generateStarterFrames() {
       filename: 'baan-krob-dual-strip.png',
       svg: buildDualStripSvg(),
       slots: LAYOUTS['dual-strip'].slots
+    },
+    {
+      filename: 'minimal-cream-grid.png',
+      svg: buildMinimalCreamGridSvg(),
+      slots: LAYOUTS['4-grid'].slots
+    },
+    {
+      filename: 'pastel-cute-grid.png',
+      svg: buildPastelCuteGridSvg(),
+      slots: LAYOUTS['4-grid'].slots
+    },
+    {
+      filename: 'retro-film-strip.png',
+      svg: buildRetroFilmStripSvg(),
+      slots: LAYOUTS['dual-strip'].slots
+    },
+    {
+      filename: 'y2k-chrome-strip.png',
+      svg: buildY2kChromeStripSvg(),
+      slots: LAYOUTS['dual-strip'].slots
+    },
+    {
+      filename: 'gallery-magazine-poster.png',
+      svg: buildGalleryMagazinePosterSvg(),
+      slots: LAYOUTS['1-poster'].slots
+    },
+    {
+      filename: 'polaroid-archive-poster.png',
+      svg: buildPolaroidArchivePosterSvg(),
+      slots: LAYOUTS['1-poster'].slots
+    },
+    {
+      filename: 'duo-postcard-2grid.png',
+      svg: buildDuoPostcard2GridSvg(),
+      slots: LAYOUTS['2-grid'].slots
+    },
+    {
+      filename: 'film-contact-2grid.png',
+      svg: buildFilmContact2GridSvg(),
+      slots: LAYOUTS['2-grid'].slots
+    },
+    {
+      filename: 'street-collage-6grid.png',
+      svg: buildStreetCollage6GridSvg(),
+      slots: LAYOUTS['6-grid'].slots
     }
   ];
 

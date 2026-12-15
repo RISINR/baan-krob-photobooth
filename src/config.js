@@ -12,6 +12,7 @@ const DEFAULT_CONFIG = {
   cameraQuality: 'hd', cameraMirror: true, cameraDeviceId: '', soundEnabled: true, flashEnabled: true, allowRetake: true,
   defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06,
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
+  boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
   wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: ''
 };
@@ -25,6 +26,8 @@ const ENUM_RULES = {
 const RANGE_RULES = {
   port: [1024, 65535, 'int'], countdownSeconds: [2, 5, 'int'], shotDelayMs: [300, 2500, 'int'],
   gifDelayMs: [200, 1500, 'int'], autoLockSeconds: [5, 600, 'int'], idleTimeoutSeconds: [30, 1800, 'int'],
+  rulesTimeoutSeconds: [5, 120, 'int'], captureReadySeconds: [10, 180, 'int'],
+  studioPickSeconds: [15, 300, 'int'], studioDecorateSeconds: [15, 300, 'int'],
   price1Copy: [0, 10000, 'int'], price2Copies: [0, 10000, 'int'], priceDigital: [0, 10000, 'int'], costPerPrint: [0, 5000, 'int'],
   filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float']
 };
@@ -123,6 +126,7 @@ function createConfigManager(options = {}) {
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
       for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword', 'cameraDeviceId']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
+      if (patch.boothRulesText !== undefined) next.boothRulesText = String(patch.boothRulesText).trim().slice(0, 800);
       for (const k of ['shopName', 'eventName', 'boothName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
       if (patch.boothId !== undefined && /^[a-zA-Z0-9_-]{2,32}$/.test(String(patch.boothId).trim())) next.boothId = String(patch.boothId).trim();
       saveConfig(current.configPath, next);

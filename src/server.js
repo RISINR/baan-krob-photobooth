@@ -156,7 +156,7 @@ function createApp(options = {}) {
 
   const app = express();
   app.use(express.json({ limit: '2mb' }));
-  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 4 } });
+  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 60 } });
   const uploadFrame = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
   app.get('/', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
@@ -213,16 +213,49 @@ function createApp(options = {}) {
     return updated;
   }
 
-  app.post('/api/sessions/:id/complete', ensureCanComplete, multerWrap(uploadPhotos.array('photos', 4)), async (req, res) => {
-    const sessionId = req.params.id, files = Array.isArray(req.files) ? req.files : [];
-    if (files.length !== 4 || files.some((f) => !f.buffer?.length)) return fail(res, 400, 'กรุณาถ่ายภาพให้ครบ 4 ช็อต');
+  app.post('/api/sessions/:id/complete', ensureCanComplete, multerWrap(uploadPhotos.fields([{ name: 'photos', maxCount: 6 }, { name: 'clips', maxCount: 54 }])), async (req, res) => {
+    const sessionId = req.params.id, files = Array.isArray(req.files?.photos) ? req.files.photos : [];
     const frameId = req.body.frameId ? String(req.body.frameId).trim() : '';
     let frame = frameId ? storage.getFrameById(frameId) : null;
     if (frameId && !frame) return fail(res, 400, 'ไม่พบกรอบรูปที่เลือก');
     const layoutId = (req.body.layout ? String(req.body.layout).trim() : '') || frame?.layout || '4-grid';
-    if (!getLayout(layoutId)) return fail(res, 400, 'รูปแบบเลย์เอาต์ไม่ถูกต้อง');
+    const layout = getLayout(layoutId);
+    if (!layout) return fail(res, 400, 'รูปแบบเลย์เอาต์ไม่ถูกต้อง');
+    const expectedCount = layout.photoCount || 4;
+    if (files.length !== expectedCount || files.some((f) => !f.buffer?.length)) {
+      return fail(res, 400, `กรุณาถ่ายภาพให้ครบ ${expectedCount} ช็อต`);
+    }
     if (!frame) frame = storage.getFrames({ activeOnly: true }).find((f) => f.layout === layoutId) || null;
     const filterId = getFilter(req.body.filter ? String(req.body.filter).trim() : 'natural').id;
+
+    const clipFiles = Array.isArray(req.files?.clips) ? req.files.clips : [];
+    const shotClips = [];
+    if (clipFiles.length > 0) {
+      let counts = null;
+      if (req.body.clipCounts) {
+        try {
+          const parsed = JSON.parse(String(req.body.clipCounts));
+          if (Array.isArray(parsed)) counts = parsed.map((n) => Math.max(0, Math.floor(Number(n) || 0)));
+        } catch (_) {}
+      }
+      if (counts && counts.length > 0) {
+        let offset = 0;
+        for (let i = 0; i < expectedCount; i += 1) {
+          const c = counts[i] || 0;
+          shotClips.push(c > 0 ? clipFiles.slice(offset, offset + c).map((f) => f.buffer).filter((b) => b?.length) : []);
+          offset += c;
+        }
+      } else {
+        const perShot = Math.max(1, Math.floor(clipFiles.length / expectedCount));
+        let offset = 0;
+        for (let i = 0; i < expectedCount; i += 1) {
+          const end = i === expectedCount - 1 ? clipFiles.length : offset + perShot;
+          shotClips.push(clipFiles.slice(offset, end).map((f) => f.buffer).filter((b) => b?.length));
+          offset = end;
+        }
+      }
+    }
+    const hasShotClips = shotClips.some((arr) => arr.length > 0);
 
     let activeSession;
     try { activeSession = stateMachine.startProcessing(sessionId); syncState(); } catch (err) { return sendErr(res, err); }
@@ -233,16 +266,31 @@ function createApp(options = {}) {
     const rawFilenames = [], rawPaths = [];
     try {
       fs.mkdirSync(sessionDir, { recursive: true });
-      for (let i = 0; i < 4; i += 1) {
+      for (let i = 0; i < files.length; i += 1) {
         const rawName = `raw-${i + 1}${detectExt(files[i].buffer, files[i].mimetype)}`, rp = path.join(sessionDir, rawName);
         fs.writeFileSync(rp, files[i].buffer);
         rawFilenames.push(rawName); rawPaths.push(rp);
       }
       const fp = frame ? path.join(storage.framesDir, frame.filename) : null;
+      const validFramePath = fp && fs.existsSync(fp) ? fp : null;
       const filterTuning = { brightness: cfg.filterBrightness, contrast: cfg.filterContrast, saturation: cfg.filterSaturation };
-      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, filterTuning, stampDate: cfg.stampDate !== false, framePath: fp && fs.existsSync(fp) ? fp : null, outputPath: photoPath });
+      await compositor.compositeA6({ photos: rawPaths, layoutId, filterId, filterTuning, stampDate: cfg.stampDate !== false, framePath: validFramePath, outputPath: photoPath });
       if (cfg.gifEnabled !== false) {
-        await compositor.generateGif({ photos: rawPaths, filterId, filterTuning, outputPath: gifPath, width: cfg.gifWidth || 400, delayMs: cfg.gifDelayMs || 650 });
+        if (hasShotClips) {
+          await compositor.generateFramedLiveGif({
+            shotClips,
+            photos: rawPaths,
+            layoutId,
+            filterId,
+            filterTuning,
+            stampDate: cfg.stampDate !== false,
+            framePath: validFramePath,
+            outputPath: gifPath,
+            width: cfg.gifWidth || 480
+          });
+        } else {
+          await compositor.generateGif({ photos: rawPaths, filterId, filterTuning, outputPath: gifPath, width: cfg.gifWidth || 400, delayMs: cfg.gifDelayMs || 650 });
+        }
       }
       await compositor.generateThumbnail({ inputPath: photoPath, outputPath: thumbPath, width: 320 });
     } catch (err) {
@@ -302,7 +350,7 @@ function createApp(options = {}) {
     let target = null, dlName = null;
     if (t === 'photo') { target = 'photo.png'; dlName = `baan-krob-${s.id}.png`; }
     else if (t === 'gif') { target = 'animation.gif'; dlName = `baan-krob-${s.id}.gif`; }
-    else if (/^raw[1-4]$/.test(t)) {
+    else if (/^raw[1-6]$/.test(t)) {
       const i = Number(t.slice(3)) - 1;
       target = Array.isArray(s.rawFilenames) ? s.rawFilenames[i] : null;
       if (target) dlName = `baan-krob-${s.id}-shot${i + 1}${path.extname(target) || '.jpg'}`;
@@ -520,7 +568,7 @@ function createApp(options = {}) {
     if (!req.file?.buffer) return fail(res, 400, 'กรุณาเลือกไฟล์กรอบรูป PNG');
     const name = req.body?.name ? String(req.body.name).trim() : '', layout = req.body?.layout ? String(req.body.layout).trim() : '4-grid';
     if (!name) return fail(res, 400, 'กรุณาระบุชื่อกรอบรูป');
-    if (!getLayout(layout)) return fail(res, 400, 'รูปแบบเลย์เอาต์ต้องเป็น 4-grid หรือ dual-strip');
+    if (!getLayout(layout)) return fail(res, 400, `รูปแบบเลย์เอาต์ต้องเป็นหนึ่งใน ${Object.keys(LAYOUTS).join(', ')}`);
     try {
       const v = await compositor.validateFramePng(req.file.buffer, layout);
       if (!v.valid) return fail(res, 400, v.error || 'ไฟล์ PNG ไม่ถูกต้อง');

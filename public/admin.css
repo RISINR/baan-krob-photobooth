@@ -89,7 +89,7 @@ html, body {
   text-rendering: optimizeLegibility;
   overflow-x: clip;
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 img, svg { display: block; max-width: 100%; }
 a { color: inherit; }
 .hidden { display: none !important; }
@@ -257,6 +257,7 @@ body.modal-open { overflow: hidden; }
   box-shadow: 0 0 0 2px var(--p-brand-soft);
 }
 select.inp { cursor: pointer; }
+textarea.inp { min-height: 82px; resize: vertical; line-height: 1.45; }
 
 /* PIN Login Screen */
 .login-wrap {
@@ -655,14 +656,26 @@ select.inp { cursor: pointer; }
   border-radius: var(--p-r-ctrl);
   background: var(--p-surface-sub);
   font-weight: 600;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.rad-pill:has(input:checked) {
+  border-color: var(--p-brand);
+  background: var(--p-brand-soft);
+  color: var(--p-brand);
 }
 .rad-pill input { accent-color: var(--p-brand); }
+.layout-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rad-pill-wide { grid-column: 1 / -1; }
 
 /* Polaris Pure CSS Toggle Switches (No JS change needed!) */
 .toggle-row {
@@ -897,7 +910,7 @@ select.inp { cursor: pointer; }
 @media (max-width: 640px) { .sm-fig img { max-height: 195px; } }
 .sm-raw-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--p-border); }
 .sm-raw-label { font-size: 0.8rem; font-weight: 600; color: var(--p-muted); margin-bottom: 8px; }
-.sm-raw-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sm-raw-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 8px; }
 @media (max-width: 540px) { .sm-raw-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sm-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .sm-foot > * { flex: 1 1 130px; }

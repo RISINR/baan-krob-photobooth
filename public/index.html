@@ -77,6 +77,7 @@
           </div>
         </div>
         <div class="cam-hud-bottom" id="cam-start-bar">
+          <span class="pill ready-timer-pill" id="capture-ready-pill">เริ่มอัตโนมัติใน 30 วิ</span>
           <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-start-shoot" data-i18n="startShoot">เริ่มถ่ายภาพ</button>
           <span class="cam-key-hint" data-i18n="pressToStart">แตะปุ่ม หรือกด Space / Enter เพื่อเริ่มถ่าย</span>
         </div>
@@ -86,19 +87,53 @@
 
     <section class="stage" id="stage-studio">
       <div class="center-wrap">
-        <header class="top-bar">
-          <div><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub" id="studio-hint"></span></div>
-          <span class="pill" id="studio-copies-pill">พิมพ์ 1 ใบ</span>
+        <header class="top-bar studio-top-bar">
+          <div class="studio-title-wrap"><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub" id="studio-hint"></span></div>
+          <nav class="studio-stepper" id="studio-stepper" aria-label="Studio Steps"></nav>
+          <div class="studio-top-pills">
+            <span class="pill studio-timer-pill" id="studio-timer-pill">เหลือเวลา 60 วิ</span>
+            <span class="pill" id="studio-copies-pill">พิมพ์ 1 ใบ</span>
+          </div>
         </header>
         <div class="studio-layout">
           <div class="studio-preview-pane"><canvas id="studio-canvas" width="420" height="592"></canvas></div>
           <div class="studio-controls-pane">
-            <div><h3 class="ctrl-label" data-i18n="frameTitle">เลือกกรอบรูป</h3><div class="frame-picker-row" id="frame-picker-row"></div></div>
-            <div id="pick-section"><div class="slot-bar" id="slot-bar"></div><div class="pick-grid" id="pick-grid"></div></div>
-            <div><h3 class="ctrl-label" data-i18n="filterTitle">โทนสีภาพ</h3><div class="filter-row" id="filter-row"></div></div>
-            <div class="studio-actions">
-              <button type="button" class="btn hidden" id="btn-retake" data-i18n="retakeOnce">ถ่ายใหม่ (1 ครั้ง)</button>
-              <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-confirm-complete" data-i18n="confirmPrint">ยืนยันและพิมพ์ภาพ</button>
+            <div class="studio-step-panel" id="pick-section">
+              <div class="studio-block">
+                <h3 class="ctrl-label" data-i18n="layoutLabel">เลือกรูปแบบเลย์เอาต์</h3>
+                <div class="layout-picker-row" id="layout-picker-row"></div>
+              </div>
+              <div class="studio-block">
+                <div class="slot-bar-head">
+                  <h3 class="ctrl-label" data-i18n="shotsGridTitle">ภาพที่ถ่ายได้ (แตะเพื่อใส่ในช่องที่เลือก)</h3>
+                  <div class="slot-quick-actions">
+                    <button type="button" class="btn btn-sm" id="btn-auto-fill" data-i18n="autoFillBtn">ใส่รูปอัตโนมัติ</button>
+                    <button type="button" class="btn btn-sm" id="btn-clear-slots" data-i18n="clearSlotsBtn">ล้างช่อง</button>
+                  </div>
+                </div>
+                <div class="slot-bar" id="slot-bar"></div>
+                <div class="pick-grid" id="pick-grid"></div>
+              </div>
+              <div class="studio-actions">
+                <button type="button" class="btn hidden" id="btn-retake" data-i18n="retakeOnce">ถ่ายใหม่ (1 ครั้ง)</button>
+                <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-step-next" data-i18n="nextStepBtn" disabled>ยืนยันรูปภาพ → ขั้นตอนถัดไป</button>
+              </div>
+            </div>
+            <div class="studio-step-panel hidden" id="decorate-section">
+              <div class="decorate-grid">
+                <div class="studio-block">
+                  <h3 class="ctrl-label" data-i18n="frameTitle">เลือกกรอบรูป</h3>
+                  <div class="frame-picker-row" id="frame-picker-row"></div>
+                </div>
+                <div class="studio-block">
+                  <h3 class="ctrl-label" data-i18n="filterTitle">โทนสีภาพ</h3>
+                  <div class="filter-row" id="filter-row"></div>
+                </div>
+              </div>
+              <div class="studio-actions studio-actions-row">
+                <button type="button" class="btn" id="btn-step-back" data-i18n="backToPickBtn">← กลับไปเปลี่ยนรูป</button>
+                <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-confirm-complete" data-i18n="confirmPrint">ยืนยันและพิมพ์ภาพ</button>
+              </div>
             </div>
             <p class="err-msg hidden" id="studio-error"></p>
           </div>
@@ -116,7 +151,7 @@
           <div class="result-media-pane">
             <div class="result-tabs">
               <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
-              <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว GIF</button>
+              <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</button>
             </div>
             <div class="result-view-box"><span class="res-spark s1" aria-hidden="true">✦</span><span class="res-spark s2" aria-hidden="true">✦</span><span class="res-spark s3" aria-hidden="true">♥</span><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
           </div>
@@ -137,6 +172,21 @@
       </div>
     </section>
 
+    <div class="overlay hidden" id="rules-modal" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="modal-card rules-modal-card">
+        <div class="modal-top rules-head">
+          <div class="rules-head-title">
+            <h3 id="rules-title" data-i18n="rulesTitle">กติกาและขั้นตอนก่อนเริ่มถ่าย</h3>
+            <p class="rules-sub" data-i18n="rulesSub">อ่านสั้นๆ ระหว่างกล้องกำลังเตรียมพร้อม</p>
+          </div>
+          <span class="pill rules-timer-pill" id="rules-timer-pill">ไปหน้ากล้องอัตโนมัติใน 20 วิ</span>
+        </div>
+        <ol class="rules-list" id="rules-list"></ol>
+        <div class="rules-actions">
+          <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-rules-ok" data-i18n="rulesConfirmBtn">เข้าใจแล้ว / ไปหน้ากล้อง</button>
+        </div>
+      </div>
+    </div>
     <div class="overlay hidden" id="processing-overlay"><div class="modal-card"><div class="dev-anim" aria-hidden="true"><div class="dev-slot"></div><div class="dev-polaroid"><span>◡‿◡</span></div><span class="dev-spark s1">✦</span><span class="dev-spark s2">♥</span></div><p data-i18n="processing">กำลังแต่งรูปและสร้างไฟล์...</p></div></div>
     <div class="overlay hidden" id="lang-modal"><div class="modal-card lang-modal-card"><div class="modal-top"><h3 data-i18n="chooseLang">เลือกภาษา / Language</h3><button type="button" class="btn btn-sm" id="btn-lang-close" data-i18n="closeBtn">ปิด</button></div><div class="lang-grid" id="lang-grid"></div></div></div>
     <div class="overlay hidden" id="setup-pin-modal" role="dialog" aria-modal="true" aria-labelledby="setup-pin-title">
@@ -233,6 +283,7 @@
     <div class="cam-flash" id="cam-flash"></div>
   </div>
   <script src="/i18n.js"></script>
+  <script src="/studio.js"></script>
   <script src="/kiosk.js"></script>
 </body>
 </html>

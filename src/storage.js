@@ -5,11 +5,21 @@ const crypto = require('crypto');
 const STARTER_FRAME_SPECS = [
   { id: 'starter-baan-krob-classic-grid', filename: 'baan-krob-classic-grid.png', name: 'บ้านกรอบ คลาสสิก (4 ช่อง)', layout: '4-grid', isStarter: true },
   { id: 'starter-street-zine-feb-grid', filename: 'street-zine-feb-grid.png', name: 'Street Zine กุมภาฯ (4 ช่อง)', layout: '4-grid', isStarter: true },
-  { id: 'starter-baan-krob-dual-strip', filename: 'baan-krob-dual-strip.png', name: 'บ้านกรอบ สตริปคู่ 2x6', layout: 'dual-strip', isStarter: true }
+  { id: 'starter-baan-krob-dual-strip', filename: 'baan-krob-dual-strip.png', name: 'บ้านกรอบ สตริปคู่ 2x6', layout: 'dual-strip', isStarter: true },
+  { id: 'starter-minimal-cream-grid', filename: 'minimal-cream-grid.png', name: 'มินิมอล ครีมสตูดิโอ', layout: '4-grid', isStarter: true },
+  { id: 'starter-pastel-cute-grid', filename: 'pastel-cute-grid.png', name: 'พาสเทล คิวท์', layout: '4-grid', isStarter: true },
+  { id: 'starter-retro-film-strip', filename: 'retro-film-strip.png', name: 'ฟิล์ม 35mm สตริปคู่ 2x6', layout: 'dual-strip', isStarter: true },
+  { id: 'starter-y2k-chrome-strip', filename: 'y2k-chrome-strip.png', name: 'Y2K ป๊อป สตริปคู่ 2x6', layout: 'dual-strip', isStarter: true },
+  { id: 'starter-gallery-magazine-poster', filename: 'gallery-magazine-poster.png', name: 'ปกนิตยสาร BAAN KROB', layout: '1-poster', isStarter: true },
+  { id: 'starter-polaroid-archive-poster', filename: 'polaroid-archive-poster.png', name: 'โพลารอยด์ใหญ่ วินเทจ', layout: '1-poster', isStarter: true },
+  { id: 'starter-duo-postcard-2grid', filename: 'duo-postcard-2grid.png', name: 'โปสการ์ดคู่ แกลเลอรี', layout: '2-grid', isStarter: true },
+  { id: 'starter-film-contact-2grid', filename: 'film-contact-2grid.png', name: 'ฟิล์มคู่ ซีนีม่า', layout: '2-grid', isStarter: true },
+  { id: 'starter-street-collage-6grid', filename: 'street-collage-6grid.png', name: 'คอลลาจ 6 ช่อง สตูดิโอ', layout: '6-grid', isStarter: true }
 ];
 
+const STARTER_SEED_VERSION = 5;
 const emptyTotals = () => ({ sessionsCount: 0, printsCount: 0, revenue: 0, cost: 0, profit: 0 });
-const emptyDb = () => ({ frames: [], sessions: [], ledger: [], peers: [], printJobs: [], daily: {}, totals: emptyTotals() });
+const emptyDb = () => ({ frames: [], starterSeedVersion: 0, sessions: [], ledger: [], peers: [], printJobs: [], daily: {}, totals: emptyTotals() });
 const getLocalDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function toLedgerEntry(s) {
@@ -55,7 +65,9 @@ function createStorage({ dataDir, starterFramesDir }) {
       const sessions = Array.isArray(p.sessions) ? p.sessions : [];
       const ledger = Array.isArray(p.ledger) ? p.ledger : sessions.map(toLedgerEntry);
       return {
-        frames: Array.isArray(p.frames) ? p.frames : [], sessions, ledger: ledger.slice(0, 10000),
+        frames: Array.isArray(p.frames) ? p.frames : [],
+        starterSeedVersion: Number(p.starterSeedVersion) || 0,
+        sessions, ledger: ledger.slice(0, 10000),
         peers: Array.isArray(p.peers) ? p.peers : [],
         printJobs: Array.isArray(p.printJobs) ? p.printJobs.slice(0, 100) : [],
         daily: p.daily && typeof p.daily === 'object' ? p.daily : {},
@@ -79,18 +91,41 @@ function createStorage({ dataDir, starterFramesDir }) {
     db.totals.revenue += revD; db.totals.cost += costD; db.totals.profit += profD;
   };
 
-  function seedStarterFrames() {
-    if (db.frames.length > 0) return db.frames;
-    const seeded = [];
-    for (const s of STARTER_FRAME_SPECS) {
-      const dest = path.join(framesDir, s.filename);
-      if (!fs.existsSync(dest) && starterFramesDir) {
-        const src = path.join(starterFramesDir, s.filename);
-        if (fs.existsSync(src)) fs.copyFileSync(src, dest);
-      }
-      if (fs.existsSync(dest)) seeded.push({ ...s, url: `/media/frames/${s.filename}`, active: true, createdAt: new Date().toISOString() });
+  function ensureStarterFile(spec) {
+    const dest = path.join(framesDir, spec.filename);
+    if (!fs.existsSync(dest) && starterFramesDir) {
+      const src = path.join(starterFramesDir, spec.filename);
+      if (fs.existsSync(src)) fs.copyFileSync(src, dest);
     }
-    if (seeded.length) { db.frames = seeded; save(); }
+    return fs.existsSync(dest)
+      ? { ...spec, url: `/media/frames/${spec.filename}`, active: true, createdAt: new Date().toISOString() }
+      : null;
+  }
+
+  function seedStarterFrames() {
+    if (db.frames.length === 0) {
+      const seeded = STARTER_FRAME_SPECS.map(ensureStarterFile).filter(Boolean);
+      if (seeded.length) {
+        db.frames = seeded;
+        db.starterSeedVersion = STARTER_SEED_VERSION;
+        save();
+      }
+      return db.frames;
+    }
+    if ((db.starterSeedVersion || 0) < STARTER_SEED_VERSION) {
+      let added = 0;
+      for (const s of STARTER_FRAME_SPECS) {
+        const exists = db.frames.some((f) => f.id === s.id || f.filename === s.filename);
+        if (exists) continue;
+        const rec = ensureStarterFile(s);
+        if (rec) {
+          db.frames.push(rec);
+          added += 1;
+        }
+      }
+      db.starterSeedVersion = STARTER_SEED_VERSION;
+      save();
+    }
     return db.frames;
   }
   seedStarterFrames();

@@ -92,6 +92,97 @@ async function generateGif({ photos, filterId = 'natural', filterTuning, outputP
   return { width: w, height: h, frameCount: photos.length, outputPath };
 }
 
+async function generateFramedLiveGif({
+  shotClips,
+  photos = [],
+  layoutId = '4-grid',
+  filterId = 'natural',
+  filterTuning,
+  stampDate = false,
+  framePath,
+  outputPath,
+  width = 480,
+  frameDelayMs = 240,
+  holdDelayMs = 850
+}) {
+  const hasClips = Array.isArray(shotClips) && shotClips.some((c) => Array.isArray(c) && c.length > 0);
+  const hasPhotos = Array.isArray(photos) && photos.length > 0;
+  if ((!hasClips && !hasPhotos) || !outputPath) {
+    throw new Error('generateFramedLiveGif requires shotClips or photos, and outputPath');
+  }
+
+  const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
+  const gifW = Math.max(320, Math.min(540, Number(width) || 480));
+  const gifH = Math.round(gifW * (CANVAS_HEIGHT / CANVAS_WIDTH));
+  const scale = gifW / CANVAS_WIDTH;
+
+  const frameOverlay = framePath && fs.existsSync(framePath)
+    ? await sharp(framePath).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).png().toBuffer()
+    : null;
+  const dateOverlay = stampDate
+    ? await sharp(buildDateStampSvg(layoutId)).resize(gifW, gifH, { fit: 'fill' }).png().toBuffer()
+    : null;
+
+  const maxClipLen = hasClips
+    ? shotClips.reduce((m, arr) => (Array.isArray(arr) ? Math.max(m, arr.length) : m), 0)
+    : 0;
+  const frameCount = Math.max(2, Math.min(8, maxClipLen || 2));
+  const shotTotal = Math.max(1, hasPhotos ? photos.length : shotClips.length);
+
+  ensureDir(outputPath);
+  const gif = GIFEncoder();
+  const slotCache = new Map();
+
+  for (let t = 0; t < frameCount; t += 1) {
+    const composites = [];
+    for (const slot of layout.slots) {
+      const idx = slot.shotIndex % shotTotal;
+      const clipArr = Array.isArray(shotClips?.[idx]) && shotClips[idx].length > 0 ? shotClips[idx] : null;
+      const clipFrameIdx = clipArr ? Math.min(t, clipArr.length - 1) : -1;
+      const src = clipArr ? clipArr[clipFrameIdx] : (hasPhotos ? photos[idx % photos.length] : null);
+      if (!src) continue;
+
+      const left = Math.round(slot.x * scale);
+      const top = Math.round(slot.y * scale);
+      const slotW = Math.max(1, Math.round(slot.width * scale));
+      const slotH = Math.max(1, Math.round(slot.height * scale));
+      const cacheKey = `${idx}:${clipFrameIdx}:${slotW}x${slotH}`;
+      let slotBuf = slotCache.get(cacheKey);
+      if (!slotBuf) {
+        slotBuf = await applyFilter(
+          sharp(src).rotate().resize(slotW, slotH, { fit: 'cover', position: 'centre' }),
+          filterId,
+          filterTuning
+        ).ensureAlpha().png().toBuffer();
+        slotCache.set(cacheKey, slotBuf);
+      }
+      composites.push({ input: slotBuf, left, top, blend: 'over' });
+    }
+    if (frameOverlay) composites.push({ input: frameOverlay, left: 0, top: 0, blend: 'over' });
+    if (dateOverlay) composites.push({ input: dateOverlay, left: 0, top: 0, blend: 'over' });
+
+    const { data } = await sharp({
+      create: { width: gifW, height: gifH, channels: 4, background: '#ffffff' }
+    })
+      .composite(composites)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const palette = quantize(data, 256);
+    const delay = t === frameCount - 1 ? holdDelayMs : frameDelayMs;
+    gif.writeFrame(applyPalette(data, palette), gifW, gifH, {
+      palette,
+      delay,
+      repeat: t === 0 ? 0 : undefined
+    });
+  }
+
+  gif.finish();
+  fs.writeFileSync(outputPath, Buffer.from(gif.bytes()));
+  return { width: gifW, height: gifH, frameCount, outputPath };
+}
+
 async function generateThumbnail({ inputPath, outputPath, width = 320 }) {
   if (!inputPath || !outputPath) throw new Error('generateThumbnail requires inputPath and outputPath');
   ensureDir(outputPath);
@@ -142,5 +233,5 @@ async function generateCalibrationSheet(outputPath) {
 
 module.exports = {
   CANVAS_WIDTH, CANVAS_HEIGHT, DPI, LAYOUTS,
-  buildDateStampSvg, compositeA6, generateGif, generateThumbnail, validateFramePng, generateCalibrationSheet
+  buildDateStampSvg, compositeA6, generateGif, generateFramedLiveGif, generateThumbnail, validateFramePng, generateCalibrationSheet
 };
