@@ -10,16 +10,19 @@ try {
 
 const WORKER_PATH = path.join(__dirname, 'compositorWorker.js');
 const METHODS = [
+  'configureMemoryProfile',
   'compositeA6',
   'generateGif',
   'generateFramedLiveGif',
+  'encodeFramedLiveMp4',
   'generateThumbnail',
   'validateFramePng',
   'generateCalibrationSheet'
 ];
 
-function createCompositorPool({ useWorker = true } = {}) {
+function createCompositorPool({ useWorker = true, jobTimeoutMs = 45000 } = {}) {
   const canUseWorker = Boolean(useWorker && WorkerClass);
+  const timeoutMs = Number(jobTimeoutMs) > 0 ? Number(jobTimeoutMs) : 45000;
   let worker = null;
   let nextId = 1;
   let disposed = false;
@@ -27,6 +30,7 @@ function createCompositorPool({ useWorker = true } = {}) {
 
   function rejectAll(err) {
     for (const [, entry] of pending.entries()) {
+      if (entry.timer) clearTimeout(entry.timer);
       entry.reject(err);
     }
     pending.clear();
@@ -40,6 +44,7 @@ function createCompositorPool({ useWorker = true } = {}) {
       const entry = pending.get(msg?.id);
       if (!entry) return;
       pending.delete(msg.id);
+      if (entry.timer) clearTimeout(entry.timer);
       if (msg.ok) entry.resolve(msg.result);
       else entry.reject(new Error(msg.error || 'Compositor worker error'));
     });
@@ -70,11 +75,21 @@ function createCompositorPool({ useWorker = true } = {}) {
         return;
       }
       const id = nextId++;
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        const entry = pending.get(id);
+        if (!entry) return;
+        pending.delete(id);
+        if (worker === w) worker = null;
+        try { w.terminate(); } catch (_) {}
+        rejectAll(new Error(`Compositor job "${method}" timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+      pending.set(id, { resolve, reject, timer });
       try {
         w.postMessage({ id, method, args });
       } catch (err) {
         pending.delete(id);
+        clearTimeout(timer);
         reject(err);
       }
     });

@@ -50,6 +50,7 @@ exit /b 1
 :rebuild_sharp
 echo [SETUP] Rebuilding native image module ^(sharp^) for Windows...
 call npm.cmd rebuild sharp
+if errorlevel 1 goto :install_fail
 goto :after_sharp
 
 :no_node

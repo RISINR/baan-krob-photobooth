@@ -2,14 +2,17 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const sharp = require('sharp');
+const QRCode = require('qrcode');
 
 const { LAYOUTS, getLayout } = require('../layouts');
+const { buildPromptPayPayload, normalizePromptPayId } = require('../promptpay');
 
 function mountAdminRoutes(app, ctx) {
+  const retryingJobs = new Set();
   const {
     authManager, configManager, storage, stateMachine, printer, compositor,
     wsHub, uploadFrame, multerWrap, safePath, fail, sendErr,
-    parseUnlockInput, allowedPaymentMethods, getNet, getSettingsPayload,
+    parseUnlockInput, allowedPaymentMethods, applyCompositorMemoryProfile, getNet, getSettingsPayload,
     getAdminSettingsPayload, getHealthPayload, getDashboardPayload, listFrames,
     executePrint, recordSessionPrint, syncState, syncDash
   } = ctx;
@@ -69,6 +72,7 @@ function mountAdminRoutes(app, ctx) {
   app.patch('/api/admin/settings', requireAdmin, (req, res) => {
     try {
       configManager.update(req.body || {});
+      if (typeof applyCompositorMemoryProfile === 'function') applyCompositorMemoryProfile();
       wsHub.broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
       res.json({ ok: true, settings: getAdminSettingsPayload() });
     } catch (err) { fail(res, 400, err.message); }
@@ -84,6 +88,7 @@ function mountAdminRoutes(app, ctx) {
   });
   app.post('/api/admin/settings/reset', requireAdmin, (req, res) => {
     configManager.resetDefaults();
+    if (typeof applyCompositorMemoryProfile === 'function') applyCompositorMemoryProfile();
     wsHub.broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
     return res.json({ ok: true, settings: getAdminSettingsPayload() });
   });
@@ -97,9 +102,26 @@ function mountAdminRoutes(app, ctx) {
       if (!body) return fail(res, 400, 'ไฟล์ตั้งค่าต้องเป็น JSON Object');
       delete body.adminPin;
       configManager.update(body);
+      if (typeof applyCompositorMemoryProfile === 'function') applyCompositorMemoryProfile();
       wsHub.broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() }); syncState(); syncDash();
       return res.json({ ok: true, settings: getAdminSettingsPayload() });
     } catch (err) { return fail(res, 400, err.message); }
+  });
+
+  app.get('/api/admin/promptpay-qr', requireAdmin, async (req, res) => {
+    const cfg = configManager.get();
+    const rawId = req.query?.id ? String(req.query.id).trim() : cfg.promptPayId;
+    const rawAmt = req.query?.amount !== undefined && req.query?.amount !== '' ? Number(req.query.amount) : 0;
+    const amount = Number.isFinite(rawAmt) && rawAmt >= 0 && rawAmt <= 100000 ? rawAmt : 0;
+    const norm = normalizePromptPayId(rawId);
+    if (!norm.valid) return fail(res, 400, norm.error);
+    try {
+      const payload = buildPromptPayPayload({ id: rawId, amount });
+      const qrDataUrl = await QRCode.toDataURL(payload, { margin: 2, width: 320 });
+      return res.json({ ok: true, payload, qrDataUrl, amount, promptPayId: norm.display, kind: norm.kind });
+    } catch (err) {
+      return fail(res, 400, err.message);
+    }
   });
 
   app.get('/api/admin/health', requireAdmin, (req, res) => res.json({ ok: true, health: getHealthPayload() }));
@@ -246,7 +268,9 @@ function mountAdminRoutes(app, ctx) {
   });
   app.get('/api/admin/print-jobs', requireAdmin, (req, res) => res.json({ ok: true, jobs: storage.getPrintJobs(req.query.limit) }));
   app.post('/api/admin/print-jobs/:jobId/retry', requireAdmin, async (req, res) => {
-    const orig = storage.getPrintJobById(req.params.jobId);
+    const jobId = String(req.params.jobId || '');
+    if (retryingJobs.has(jobId)) return fail(res, 409, 'กำลังส่งคำสั่งพิมพ์ซ้ำอยู่ กรุณารอสักครู่');
+    const orig = storage.getPrintJobById(jobId);
     if (!orig) return fail(res, 404, 'ไม่พบประวัติการพิมพ์ที่ระบุ');
     const resolvedDataDir = path.resolve(configManager.get().dataDir);
     const resolvedFile = orig.filePath ? path.resolve(orig.filePath) : '';
@@ -254,11 +278,16 @@ function mountAdminRoutes(app, ctx) {
       return fail(res, 400, 'เส้นทางไฟล์สำหรับพิมพ์ซ้ำไม่ถูกต้อง');
     }
     if (!fs.existsSync(resolvedFile)) return fail(res, 404, 'ไม่พบไฟล์รูปภาพสำหรับพิมพ์ซ้ำ');
-    const copies = orig.copies || 1;
-    const r = await executePrint({ filePath: resolvedFile, copies, type: orig.type, sessionId: orig.sessionId });
-    if (!r.ok) return res.status(500).json({ ok: false, error: `สั่งพิมพ์ซ้ำไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult });
-    if (orig.sessionId && orig.type !== 'calibration') recordSessionPrint(orig.sessionId, copies);
-    return res.json({ ok: true, job: r.job, printResult: r.printResult });
+    retryingJobs.add(jobId);
+    try {
+      const copies = orig.copies || 1;
+      const r = await executePrint({ filePath: resolvedFile, copies, type: orig.type, sessionId: orig.sessionId });
+      if (!r.ok) return res.status(500).json({ ok: false, error: `สั่งพิมพ์ซ้ำไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult });
+      if (orig.sessionId && orig.type !== 'calibration') recordSessionPrint(orig.sessionId, copies);
+      return res.json({ ok: true, job: r.job, printResult: r.printResult });
+    } finally {
+      retryingJobs.delete(jobId);
+    }
   });
 
   app.get('/api/admin/cameras', requireAdmin, (req, res) => res.json({ ok: true, cameras: wsHub.getCameras() }));

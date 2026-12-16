@@ -87,7 +87,7 @@ test('cameraDeviceId PATCH, public state sync, and persistence across restart', 
   const { body: { token } } = await login(baseUrl);
   const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-  const adminWs = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin`);
+  const adminWs = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin&token=${encodeURIComponent(token)}`);
   t.after(() => { if (adminWs.ws.readyState === WebSocket.OPEN) adminWs.ws.terminate(); });
 
   const patchRes = await fetch(`${baseUrl}/api/admin/settings`, {
@@ -135,7 +135,7 @@ test('KIOSK_CAMERAS WS relay, sanitization, dashboard payload, and GET /api/admi
   const { body: { token } } = await login(baseUrl);
   const auth = { Authorization: `Bearer ${token}` };
 
-  const adminWs = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin`);
+  const adminWs = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin&token=${encodeURIComponent(token)}`);
   const kioskWs = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=kiosk`);
   clients.push(adminWs, kioskWs);
 

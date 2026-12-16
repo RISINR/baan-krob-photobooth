@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { writeJsonAtomic } = require('./config');
 
 const STARTER_FRAME_SPECS = [
   { id: 'starter-baan-krob-classic-grid', filename: 'baan-krob-classic-grid.png', name: 'บ้านกรอบ คลาสสิก (4 ช่อง)', layout: '4-grid', isStarter: true },
@@ -39,13 +40,6 @@ function toLedgerEntry(s) {
   };
 }
 
-function writeJsonAtomic(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, filePath);
-}
-
 function dirSizeBytes(dir) {
   if (!fs.existsSync(dir)) return 0;
   let total = 0;
@@ -54,6 +48,26 @@ function dirSizeBytes(dir) {
     total += ent.isDirectory() ? dirSizeBytes(p) : (fs.statSync(p)?.size || 0);
   }
   return total;
+}
+
+async function dirSizeBytesAsync(dir) {
+  try {
+    const ents = await fs.promises.readdir(dir, { withFileTypes: true });
+    let total = 0;
+    for (const ent of ents) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) total += await dirSizeBytesAsync(p);
+      else {
+        try {
+          const st = await fs.promises.stat(p);
+          total += st.size || 0;
+        } catch (_) {}
+      }
+    }
+    return total;
+  } catch (_) {
+    return 0;
+  }
 }
 
 function createStorage({ dataDir, starterFramesDir }) {
@@ -87,6 +101,31 @@ function createStorage({ dataDir, starterFramesDir }) {
   }
 
   const db = loadDb();
+  let diskCache = null;
+  let diskCacheTs = 0;
+  let diskRefreshing = false;
+  const invalidateDiskCache = () => { diskCacheTs = 0; };
+  const refreshDiskUsageAsync = () => {
+    if (diskRefreshing) return;
+    diskRefreshing = true;
+    (async () => {
+      try {
+        const totalBytes = await dirSizeBytesAsync(sessionsDir);
+        let freeDiskMB = null;
+        if (typeof fs.promises.statfs === 'function') {
+          try {
+            const st = await fs.promises.statfs(dataDir);
+            if (st && Number.isFinite(st.bavail) && Number.isFinite(st.bsize)) {
+              freeDiskMB = Math.round((st.bavail * st.bsize) / 1048576);
+            }
+          } catch (_) {}
+        }
+        diskCache = { totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)), freeDiskMB };
+        diskCacheTs = Date.now();
+      } catch (_) {}
+      finally { diskRefreshing = false; }
+    })();
+  };
   const save = () => writeJsonAtomic(dbPath, db);
   const bumpCounters = (sessD, printD, revD = 0, costD = 0) => {
     const today = getLocalDateString(), profD = revD - costD;
@@ -159,12 +198,15 @@ function createStorage({ dataDir, starterFramesDir }) {
     addSession(session) {
       const rev = Number(session.revenue) || 0, cost = Number(session.cost) || 0;
       const paymentMethod = resolvePaymentMethod(session.paymentMethod, rev);
-      const rec = { ...session, paymentMethod, revenue: rev, cost, profit: rev - cost };
-      db.sessions.unshift(rec);
-      db.ledger.unshift(toLedgerEntry(rec));
+      const { qrDataUrl, wifiQrDataUrl, ...rest } = session;
+      const persisted = { ...rest, paymentMethod, revenue: rev, cost, profit: rev - cost };
+      db.sessions.unshift(persisted);
+      db.ledger.unshift(toLedgerEntry(persisted));
       if (db.ledger.length > 10000) db.ledger.length = 10000;
-      bumpCounters(1, Number(rec.printCount) || 0, rev, cost);
-      save(); return rec;
+      bumpCounters(1, Number(persisted.printCount) || 0, rev, cost);
+      save();
+      invalidateDiskCache();
+      return { ...persisted, qrDataUrl: qrDataUrl || null, wifiQrDataUrl: wifiQrDataUrl || null };
     },
     getSessions: () => [...db.sessions],
     getSessionById: (id) => db.sessions.find((s) => s.id === id) || null,
@@ -229,6 +271,11 @@ function createStorage({ dataDir, starterFramesDir }) {
       return { summary, byPayment, series, byHour, topFrames, topFilters, rows: rows.slice(0, 50), allRows: rows };
     },
     getDiskUsage() {
+      const now = Date.now();
+      if (diskCache) {
+        if (now - diskCacheTs > 30_000) refreshDiskUsageAsync();
+        return { sessionsCount: db.sessions.length, ...diskCache };
+      }
       const totalBytes = dirSizeBytes(sessionsDir);
       let freeDiskMB = null;
       try {
@@ -239,7 +286,9 @@ function createStorage({ dataDir, starterFramesDir }) {
           }
         }
       } catch (_) {}
-      return { sessionsCount: db.sessions.length, totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)), freeDiskMB };
+      diskCache = { totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)), freeDiskMB };
+      diskCacheTs = now;
+      return { sessionsCount: db.sessions.length, ...diskCache };
     },
     cleanupSessions(olderThanDays = 0) {
       const days = Math.max(0, Number(olderThanDays) || 0), cutoff = days > 0 ? Date.now() - days * 86400000 : Infinity;
@@ -264,8 +313,24 @@ function createStorage({ dataDir, starterFramesDir }) {
           const p = path.join(sessionsDir, ent); freedBytes += dirSizeBytes(p);
           try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {}
         }
+      } else if (days > 0 && fs.existsSync(sessionsDir)) {
+        const keptIds = new Set(kept.map((s) => path.basename(String(s.id || '')).trim()).filter(Boolean));
+        const orphanCutoff = Date.now() - 3600_000;
+        for (const ent of fs.readdirSync(sessionsDir)) {
+          if (keptIds.has(ent)) continue;
+          const p = path.resolve(resolvedBase, ent);
+          if (!p.startsWith(resolvedBase + path.sep)) continue;
+          try {
+            const st = fs.statSync(p);
+            if (st.mtimeMs < orphanCutoff) {
+              freedBytes += st.isDirectory() ? dirSizeBytes(p) : st.size;
+              fs.rmSync(p, { recursive: true, force: true });
+            }
+          } catch (_) {}
+        }
       }
       db.sessions = kept; save();
+      invalidateDiskCache();
       return { removedCount, freedBytes, remainingSessions: db.sessions.length };
     },
     getPeers: () => [...db.peers],

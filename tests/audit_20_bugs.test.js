@@ -56,8 +56,9 @@ test('Bug 1 & Bug 2: multibyte PIN does not crash 500 and DASHBOARD_UPDATED is r
   const net = await inst.start(0);
   const baseUrl = `http://127.0.0.1:${net.port}`;
 
+  const { body: { token } } = await login(baseUrl, '1234');
   const kiosk = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=kiosk`);
-  const admin = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin`);
+  const admin = await connectWs(`ws://127.0.0.1:${net.port}/ws?role=admin&token=${encodeURIComponent(token)}`);
 
   t.after(async () => {
     kiosk.ws.close();
@@ -73,7 +74,6 @@ test('Bug 1 & Bug 2: multibyte PIN does not crash 500 and DASHBOARD_UPDATED is r
   assert.equal(badPair.status, 401);
 
   // Bug 2: trigger syncDash() via paper update
-  const { body: { token } } = await login(baseUrl, '1234');
   const paperRes = await fetch(`${baseUrl}/api/admin/paper`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

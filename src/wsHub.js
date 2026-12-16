@@ -16,7 +16,7 @@ function sanitizeCameras(raw) {
   return out;
 }
 
-function createWsHub({ server, getPublicStatePayload }) {
+function createWsHub({ server, getPublicStatePayload, isValidAdminToken }) {
   let kioskCameras = [];
   const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -35,7 +35,21 @@ function createWsHub({ server, getPublicStatePayload }) {
   };
 
   wss.on('connection', (ws, req) => {
-    ws.role = new URL(req.url || '/ws', 'http://localhost').searchParams.get('role') === 'admin' ? 'admin' : 'kiosk';
+    const parsedUrl = new URL(req.url || '/ws', 'http://localhost');
+    const wantsAdmin = parsedUrl.searchParams.get('role') === 'admin';
+    if (wantsAdmin) {
+      const hdr = req.headers?.authorization || '';
+      const token = hdr.startsWith('Bearer ')
+        ? hdr.slice(7).trim()
+        : String(parsedUrl.searchParams.get('token') || '').trim();
+      if (typeof isValidAdminToken === 'function' && !isValidAdminToken(token)) {
+        ws.close(4401, 'Unauthorized');
+        return;
+      }
+      ws.role = 'admin';
+    } else {
+      ws.role = 'kiosk';
+    }
     ws.send(JSON.stringify({ type: 'STATE_SYNC', payload: getPublicStatePayload() }));
     broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() });
     ws.on('message', (data) => {
@@ -43,13 +57,15 @@ function createWsHub({ server, getPublicStatePayload }) {
         const msg = JSON.parse(String(data));
         if (msg?.type === 'PING') {
           ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() }));
-        } else if (msg?.type === 'KIOSK_CAMERAS') {
+        } else if (msg?.type === 'KIOSK_CAMERAS' && ws.role === 'kiosk') {
           kioskCameras = sanitizeCameras(msg.payload?.cameras);
           broadcast('KIOSK_CAMERAS', { cameras: kioskCameras.map((c) => ({ ...c })) });
         }
       } catch (_) {}
     });
-    ws.on('close', () => broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() }));
+    ws.on('close', () => {
+      if (ws.role === 'kiosk') broadcast('KIOSK_STATUS', { kioskCount: getKioskCount() });
+    });
   });
 
   return {

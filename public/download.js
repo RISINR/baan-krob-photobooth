@@ -129,8 +129,9 @@
       $('dl-gif-btn').onclick = () => {
         if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('dl-gif-btn'), { glyphs: ['♪', '✦', '♥'], count: 8 }); }
       };
+      const shareMsg = $('dl-share-msg');
+      const sb = $('dl-share-btn');
       if (navigator.share && navigator.canShare) {
-        const sb = $('dl-share-btn');
         sb.classList.remove('hidden');
         let isSharing = false;
         sb.onclick = async () => {
@@ -145,11 +146,24 @@
             const file = new File([blob], 'baan-krob-' + s.id + '.png', { type: 'image/png' });
             if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: s.shopName || 'Photo Booth' });
             else await navigator.share({ title: s.shopName || 'Photo Booth', url: location.href });
-          } catch (_e) {} finally {
+          } catch (_e) {
+            if (shareMsg) { shareMsg.textContent = I18n.t('dlShareFallback'); shareMsg.classList.remove('hidden'); }
+          } finally {
             isSharing = false;
             sb.disabled = false;
           }
         };
+      }
+      const mp4Card = $('dl-mp4-card');
+      if (mp4Card && s.mp4Url) {
+        $('dl-mp4-video').src = s.mp4Url;
+        $('dl-mp4-btn').href = '/api/sessions/' + id + '/download/mp4';
+        $('dl-mp4-btn').onclick = () => {
+          if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('dl-mp4-btn'), { glyphs: ['★', '♥'], count: 8 }); }
+        };
+        mp4Card.classList.remove('hidden');
+      } else if (mp4Card) {
+        mp4Card.classList.add('hidden');
       }
       const gifCard = $('dl-gif-img').closest('.dl-card');
       if (s.gifUrl) {

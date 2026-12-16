@@ -12,6 +12,10 @@ const DEFAULT_CONFIG = {
   cameraQuality: 'hd', cameraMirror: true, cameraDeviceId: '', soundEnabled: true, flashEnabled: true, allowRetake: true,
   defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06,
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
+  lowRamMode: true,
+  featureSingleRetake: true, featureStudioStickers: true, featureMp4Video: true,
+  featureFrameBuilder: true, featurePromptPayQr: false, promptPayId: '',
+  autoPruneDays: 0,
   boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
   wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: '', receiptWidthMm: 80,
@@ -29,13 +33,18 @@ const RANGE_RULES = {
   gifDelayMs: [200, 1500, 'int'], autoLockSeconds: [5, 600, 'int'], idleTimeoutSeconds: [30, 1800, 'int'],
   rulesTimeoutSeconds: [5, 120, 'int'], captureReadySeconds: [10, 180, 'int'],
   studioPickSeconds: [15, 300, 'int'], studioDecorateSeconds: [15, 300, 'int'],
+  autoPruneDays: [0, 365, 'int'],
   price1Copy: [0, 10000, 'int'], price2Copies: [0, 10000, 'int'], priceDigital: [0, 10000, 'int'], costPerPrint: [0, 5000, 'int'],
   filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float'],
   paperRemaining: [0, 10000, 'int'], paperLowThreshold: [0, 1000, 'int'], diskWarnMB: [50, 50000, 'int']
 };
 const genBoothId = () => `booth-${crypto.randomBytes(2).toString('hex')}`;
 const genPairCode = () => crypto.randomBytes(3).toString('hex').toUpperCase();
-const BOOL_KEYS = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
+const BOOL_KEYS = [
+  'animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake',
+  'gifEnabled', 'stampDate', 'lowRamMode', 'featureSingleRetake', 'featureStudioStickers',
+  'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr'
+];
 const ENV_MAP = {
   PORT: ['port', 'num'], HOST_IP: ['hostIp', 'trim'], ADMIN_PIN: ['adminPin', 'str'],
   AUTO_LOCK_SECONDS: ['autoLockSeconds', 'num'], IDLE_TIMEOUT_SECONDS: ['idleTimeoutSeconds', 'num'],
@@ -43,11 +52,41 @@ const ENV_MAP = {
   THEME: ['theme', 'trim'], CAPTURE_MODE: ['captureMode', 'trim'], DEFAULT_LANG: ['defaultLang', 'trim']
 };
 
+function hashPin(pin) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(pin ?? ''), salt, 32).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function isHashedPin(val) {
+  return typeof val === 'string' && /^scrypt\$[a-f0-9]+\$[a-f0-9]+$/.test(val);
+}
+
 function writeJsonAtomic(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmpPath, filePath);
+  const payload = JSON.stringify(data, null, 2) + '\n';
+  const fd = fs.openSync(tmpPath, 'w');
+  try {
+    fs.writeFileSync(fd, payload, 'utf8');
+    try { fs.fsyncSync(fd); } catch (_) {}
+  } finally {
+    try { fs.closeSync(fd); } catch (_) {}
+  }
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      fs.renameSync(tmpPath, filePath);
+      return;
+    } catch (err) {
+      if ((err.code === 'EPERM' || err.code === 'EBUSY') && attempt < 4) {
+        const until = Date.now() + 15 * (attempt + 1);
+        while (Date.now() < until) {}
+        continue;
+      }
+      try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+      throw err;
+    }
+  }
 }
 
 function saveConfig(configPath, cfg) {
@@ -66,6 +105,7 @@ function toPublicConfig(cfg) {
   const out = toAdminSettings(cfg);
   delete out.wifiPassword;
   delete out.pairingCode;
+  delete out.promptPayId;
   return out;
 }
 
@@ -133,6 +173,7 @@ function createConfigManager(options = {}) {
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
       for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword', 'cameraDeviceId']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
+      if (patch.promptPayId !== undefined) next.promptPayId = String(patch.promptPayId).replace(/[^\d-\s]/g, '').trim().slice(0, 32);
       if (patch.boothRulesText !== undefined) next.boothRulesText = String(patch.boothRulesText).trim().slice(0, 800);
       for (const k of ['shopName', 'eventName', 'boothName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();
       if (patch.boothId !== undefined && /^[a-zA-Z0-9_-]{2,32}$/.test(String(patch.boothId).trim())) next.boothId = String(patch.boothId).trim();
@@ -148,7 +189,7 @@ function createConfigManager(options = {}) {
     setPin(newPin) {
       const pin = String(newPin ?? '').trim();
       if (!/^\d{4,12}$/.test(pin)) throw new Error('รหัส PIN ต้องเป็นตัวเลข 4–12 หลัก');
-      current = { ...current, adminPin: pin };
+      current = { ...current, adminPin: hashPin(pin) };
       saveConfig(current.configPath, current);
       return current;
     },
@@ -162,5 +203,6 @@ function createConfigManager(options = {}) {
 
 module.exports = {
   DEFAULT_CONFIG, VALID_THEMES: ENUM_RULES.theme, VALID_CAPTURE_MODES: ENUM_RULES.captureMode,
-  loadConfig, saveConfig, writeJsonAtomic, toPublicConfig, toAdminSettings, createConfigManager
+  loadConfig, saveConfig, writeJsonAtomic, toPublicConfig, toAdminSettings, createConfigManager,
+  hashPin, isHashedPin
 };

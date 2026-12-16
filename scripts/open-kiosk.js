@@ -20,13 +20,24 @@ async function isHealthy(port) {
   }
 }
 
-function launchBrowser(url) {
+function launchBrowser(url, cfg) {
   const browser = findBrowser();
   if (browser && browser.path) {
     const isFirefox = /firefox/i.test(browser.name || '');
+    const profileDir = path.join((cfg && cfg.dataDir) || path.join(PROJECT_ROOT, 'data'), 'kiosk-profile');
     const args = isFirefox
       ? ['--kiosk', url]
-      : ['--kiosk', url, '--no-first-run', '--disable-pinch', '--overscroll-history-navigation=0'];
+      : [
+          '--kiosk', url,
+          '--no-first-run',
+          '--noerrdialogs',
+          '--disable-session-crashed-bubble',
+          '--disable-infobars',
+          '--autoplay-policy=no-user-gesture-required',
+          '--disable-pinch',
+          '--overscroll-history-navigation=0',
+          `--user-data-dir=${profileDir}`
+        ];
     const child = spawn(browser.path, args, { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
     return { ok: true, browser: browser.name };
@@ -68,7 +79,7 @@ async function main() {
     console.log(JSON.stringify({ ok: true, kioskUrl, browser: findBrowser()?.name || 'default' }));
     return;
   }
-  const launched = launchBrowser(kioskUrl);
+  const launched = launchBrowser(kioskUrl, loadConfig({ projectRoot: PROJECT_ROOT }));
   if (launched.ok) {
     console.log(`[KIOSK] Opened ${kioskUrl} via ${launched.browser}`);
   } else {

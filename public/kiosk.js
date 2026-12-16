@@ -10,8 +10,9 @@
   const stages = { STANDBY: $('stage-standby'), CAPTURE: $('stage-capture'), SELECT_FILTER: $('stage-studio'), RESULT: $('stage-result') };
   const st = {
     stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
-    layoutId: '4-grid', captureMode: '6-pick-4', shots: [], picked: [], activeSlot: 0, retakeUsed: false,
-    isCapturing: false, isSubmitting: false, captureAutoPending: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false, wsReconnectTimer: null,
+    layoutId: '4-grid', captureMode: '6-pick-4', shots: [], picked: [], activeSlot: 0, retakeUsed: false, retakingShotIdx: null,
+    stickers: [], selectedStickerIdx: -1, caption: '', captionColor: '#2c2420',
+    isCapturing: false, isSubmitting: false, captureAutoPending: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false, wsReconnectTimer: null, camRetryTimer: null,
     autoTimer: null, autoSec: 45, stepTimer: null, stepTimerKind: '', stepTimerSec: 0, stepTimerOnTick: null, stepTimerOnExpire: null,
     frameCache: new Map(), lastKey: 0, audioTimers: [], setupCamGen: 0,
     setupToken: '', setupStream: null, setupDemoRaf: 0, setupSnapMode: false,
@@ -19,6 +20,7 @@
       standbyHeadline: '', defaultLang: 'th', animationsEnabled: true, countdownSeconds: 3, shotDelayMs: 750,
       cameraQuality: 'hd', cameraDeviceId: '', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
       defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true, stampDate: true,
+      lowRamMode: true, featureSingleRetake: true, featureStudioStickers: true, featureMp4Video: true,
       price1Copy: 100, price2Copies: 150, priceDigital: 60,
       boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60
     }
@@ -178,6 +180,7 @@
   }
   function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => { el.placeholder = I18n.t(el.getAttribute('data-i18n-placeholder')); });
     if (st.cfg.standbyHeadline) { const sb = document.querySelector('.status-banner [data-i18n="standbyTitle"]'); if (sb) sb.textContent = st.cfg.standbyHeadline; }
     const info = I18n.getLangInfo();
     const flagSvg = parseFlagSvg(I18n.FLAGS[info.code]);
@@ -280,15 +283,17 @@
   }
   function clearShots() {
     st.shots.forEach((s) => {
-      try { URL.revokeObjectURL(s.url); } catch (_e) {}
-      if (s) s.clipFrames = null;
+      try { if (s && s.url) URL.revokeObjectURL(s.url); } catch (_e) {}
+      if (s) { s.clipFrames = null; s.img = null; s.blob = null; }
     });
-    st.shots = []; st.picked = []; st.activeSlot = 0;
+    st.shots = []; st.picked = []; st.activeSlot = 0; st.retakingShotIdx = null;
+    st.stickers = []; st.selectedStickerIdx = -1; st.caption = '';
     $('capture-strip').replaceChildren(); $('capture-strip').classList.add('hidden');
   }
   function stopCamera() {
+    if (st.camRetryTimer) { clearTimeout(st.camRetryTimer); st.camRetryTimer = null; }
     if (st.demoRaf) { cancelAnimationFrame(st.demoRaf); st.demoRaf = 0; }
-    if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; }
+    if (st.stream) { st.stream.getTracks().forEach((t) => { try { t.onended = null; t.stop(); } catch (_e) {} }); st.stream = null; }
     $('cam-video').srcObject = null;
   }
   async function reportCameras() {
@@ -367,7 +372,11 @@
       }
       return;
     }
-    if (st.stream) return;
+    if (st.stream) {
+      const hasLive = st.stream.getVideoTracks().some((t) => t.readyState === 'live');
+      if (hasLive) return;
+      stopCamera();
+    }
     $('cam-error-msg').textContent = I18n.t('camError');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       $('cam-error-msg').textContent = describeCameraError(null);
@@ -378,6 +387,21 @@
       const stream = await acquireCameraStream(st.cfg.cameraDeviceId, st.cfg.cameraQuality);
       if (st.stage === 'STANDBY' || st.demo) { stream.getTracks().forEach((t) => t.stop()); return; }
       st.stream = stream;
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        track.onended = () => {
+          if (st.stream !== stream) return;
+          stopCamera();
+          if (st.stage === 'CAPTURE' && !st.demo) {
+            $('cam-error-msg').textContent = I18n.t('camReconnecting');
+            $('cam-fallback').classList.remove('hidden');
+            st.camRetryTimer = setTimeout(() => {
+              st.camRetryTimer = null;
+              if (st.stage === 'CAPTURE' && !st.demo && !st.stream) startCamera();
+            }, 2000);
+          }
+        };
+      }
       const vid = $('cam-video');
       vid.srcObject = stream;
       vid.muted = true;
@@ -412,6 +436,7 @@
     }
   }
   let clipCanvas = null;
+  let snapCanvas = null;
   function snapClipFrame() {
     return new Promise((resolve) => {
       const useDemo = st.demo || !st.stream;
@@ -439,16 +464,28 @@
       const src = useDemo ? $('demo-canvas') : $('cam-video');
       if (!useDemo && (!src.videoWidth || !src.videoHeight)) return reject(new Error('Camera not ready'));
       const w = (useDemo ? src.width : src.videoWidth) || 1280, h = (useDemo ? src.height : src.videoHeight) || 720;
-      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      const ctx = cv.getContext('2d');
-      if (!useDemo && st.cfg.cameraMirror !== false) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+      if (!snapCanvas) snapCanvas = document.createElement('canvas');
+      snapCanvas.width = w; snapCanvas.height = h;
+      const ctx = snapCanvas.getContext('2d');
+      if (!ctx) return reject(new Error('Canvas error'));
+      if (!useDemo && st.cfg.cameraMirror !== false) { ctx.setTransform(-1, 0, 0, 1, w, 0); }
+      else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(src, 0, 0, w, h);
-      cv.toBlob((blob) => {
+      snapCanvas.toBlob((blob) => {
+        snapCanvas.width = 0; snapCanvas.height = 0;
         if (!blob) return reject(new Error('Capture failed'));
         const url = URL.createObjectURL(blob), img = new Image();
         img.onload = () => resolve({ blob, url, img }); img.onerror = () => resolve({ blob, url, img: null }); img.src = url;
       }, 'image/jpeg', 0.92);
     });
+  }
+  function retakeSingleShot(shotIdx) {
+    if (st.stage !== 'SELECT_FILTER' || st.isCapturing || st.isSubmitting) return;
+    if (shotIdx < 0 || shotIdx >= st.shots.length) return;
+    st.retakingShotIdx = shotIdx;
+    st.retakeUsed = true;
+    enterCaptureStage({ skipRules: true });
+    $('capture-shot-pill').textContent = I18n.t('retakeShotTitle', { n: shotIdx + 1 });
   }
   async function runCaptureSequence() {
     if (st.stage !== 'CAPTURE' || st.isCapturing || !st.session || (!st.demo && !st.stream)) return;
@@ -456,8 +493,11 @@
     stopStepTimer();
     st.captureAutoPending = false;
     unlockAudio();
-    const runId = ++st.runId; st.isCapturing = true; clearShots();
-    $('cam-start-bar').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
+    const isSingleRetake = Number.isInteger(st.retakingShotIdx) && st.retakingShotIdx >= 0 && st.retakingShotIdx < st.shots.length;
+    const runId = ++st.runId; st.isCapturing = true;
+    if (!isSingleRetake) clearShots();
+    $('cam-start-bar').classList.add('hidden');
+    $('capture-strip').classList.toggle('hidden', isSingleRetake);
     let clipTimer = null;
     try {
       const capRes = await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
@@ -469,7 +509,13 @@
         return;
       }
       const total = st.captureMode === '4-direct' ? 4 : 6;
-      for (let i = 0; i < total; i++) {
+      const indices = isSingleRetake ? [st.retakingShotIdx] : Array.from({ length: total }, (_, k) => k);
+      const recordClips = st.cfg.gifEnabled !== false || st.cfg.featureMp4Video !== false;
+      const lowRam = st.cfg.lowRamMode !== false;
+      const maxBurst = lowRam ? 10 : 18;
+      const burstIntervalMs = lowRam ? 160 : 110;
+
+      for (const i of indices) {
         if (st.runId !== runId) return;
         $('capture-shot-pill').textContent = I18n.t('shotProgress', { n: i + 1, total });
         $('countdown-shot').textContent = I18n.t('shotProgress', { n: i + 1, total });
@@ -480,14 +526,16 @@
         const cdMax = Math.max(2, Math.min(5, Number(st.cfg.countdownSeconds) || 3));
         const clipFrames = [];
         const clipPending = [];
-        const capturePreFrame = () => {
-          if (st.runId !== runId || clipPending.length >= 18) return;
-          const p = snapClipFrame().then((blob) => {
-            if (blob && st.runId === runId && clipFrames.length < 18) clipFrames.push(blob);
-          }).catch(() => {});
-          clipPending.push(p);
-        };
-        clipTimer = setInterval(capturePreFrame, 110);
+        if (recordClips) {
+          const capturePreFrame = () => {
+            if (st.runId !== runId || clipPending.length >= maxBurst) return;
+            const p = snapClipFrame().then((blob) => {
+              if (blob && st.runId === runId && clipFrames.length < maxBurst) clipFrames.push(blob);
+            }).catch(() => {});
+            clipPending.push(p);
+          };
+          clipTimer = setInterval(capturePreFrame, burstIntervalMs);
+        }
 
         try {
           for (let c = cdMax; c >= 1; c--) {
@@ -503,28 +551,51 @@
           if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
         }
         if (st.runId !== runId) return;
-        await Promise.all(clipPending);
+        if (clipPending.length) await Promise.all(clipPending);
         if (st.runId !== runId) return;
 
         $('countdown-box').classList.add('hidden'); playShutter();
         if (st.cfg.flashEnabled !== false) { $('cam-flash').classList.remove('on'); void $('cam-flash').offsetWidth; $('cam-flash').classList.add('on'); }
         const camWrap = document.querySelector('#stage-capture .cam-wrap');
         if (Sfx && camWrap) Sfx.showShotReaction(camWrap, SHOT_REACTIONS[i % SHOT_REACTIONS.length]);
-        const [shot, finalClip] = await Promise.all([snapShot(), snapClipFrame()]);
+        const [shot, finalClip] = await Promise.all([snapShot(), recordClips ? snapClipFrame() : Promise.resolve(null)]);
         if (st.runId !== runId) { URL.revokeObjectURL(shot.url); return; }
         if (finalClip) clipFrames.push(finalClip);
         shot.clipFrames = clipFrames;
-        st.shots.push(shot);
-        const thumb = document.createElement('img'); thumb.src = shot.url; $('capture-strip').appendChild(thumb);
+        if (isSingleRetake) {
+          const old = st.shots[i];
+          try { if (old && old.url) URL.revokeObjectURL(old.url); } catch (_e) {}
+          if (old) old.clipFrames = null;
+          st.shots[i] = shot;
+        } else {
+          st.shots.push(shot);
+          const thumb = document.createElement('img'); thumb.src = shot.url; $('capture-strip').appendChild(thumb);
+        }
         await sleep(Math.max(300, Number(st.cfg.shotDelayMs) || 750));
       }
       if (st.runId !== runId) return;
-      st.isCapturing = false; stopCamera(); enterStudioStage();
+      st.retakingShotIdx = null;
+      st.isCapturing = false; stopCamera();
+      if (isSingleRetake) {
+        setStage('SELECT_FILTER');
+        Studio.goToStep('pick');
+      } else {
+        enterStudioStage();
+      }
     } catch (_e) {
       if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
       if (st.runId !== runId) return;
-      st.isCapturing = false; $('cam-start-bar').classList.remove('hidden');
-      startCaptureReadyTimer();
+      st.isCapturing = false;
+      $('countdown-box').classList.add('hidden');
+      $('cam-start-bar').classList.remove('hidden');
+      if (!st.demo) {
+        stopCamera();
+        $('cam-error-msg').textContent = I18n.t('camReconnecting');
+        $('cam-fallback').classList.remove('hidden');
+        startCamera();
+      } else {
+        startCaptureReadyTimer();
+      }
     } finally {
       if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
     }
@@ -548,10 +619,11 @@
     $('processing-overlay').classList.remove('hidden'); $('studio-error').classList.add('hidden');
     const fd = new FormData();
     const clipCounts = [];
+    const sendClips = st.cfg.gifEnabled !== false || st.cfg.featureMp4Video !== false;
     st.picked.forEach((idx, i) => {
       const shot = st.shots[idx];
       fd.append('photos', shot.blob, 'shot-' + (i + 1) + '.jpg');
-      const frames = Array.isArray(shot && shot.clipFrames) ? shot.clipFrames.filter(Boolean) : [];
+      const frames = sendClips && Array.isArray(shot && shot.clipFrames) ? shot.clipFrames.filter(Boolean) : [];
       clipCounts.push(frames.length);
       frames.forEach((clipBlob, fIdx) => {
         fd.append('clips', clipBlob, 'clip-' + (i + 1) + '-' + (fIdx + 1) + '.jpg');
@@ -559,6 +631,12 @@
     });
     if (clipCounts.some((c) => c > 0)) {
       fd.append('clipCounts', JSON.stringify(clipCounts));
+    }
+    if (typeof Studio.exportOverlayBlob === 'function') {
+      try {
+        const ovBlob = await Studio.exportOverlayBlob();
+        if (ovBlob) fd.append('overlay', ovBlob, 'overlay.png');
+      } catch (_e) {}
     }
     fd.append('layout', layoutId);
     if (frame) fd.append('frameId', frame.id);
@@ -592,10 +670,16 @@
     copiesText,
     onStartStepTimer: startStepTimer,
     onStopStepTimer: stopStepTimer,
+    onRetakeSingleShot: retakeSingleShot,
     onComplete: submitComplete
   });
   function renderResult(s, printRes) {
-    $('result-photo').src = s.photoUrl || ''; $('result-gif').src = s.gifUrl || '';
+    $('result-photo').src = s.photoUrl || '';
+    $('result-gif').src = s.gifUrl || '';
+    const mp4El = $('result-mp4');
+    if (mp4El) {
+      mp4El.src = s.mp4Url || '';
+    }
     $('result-qr').src = s.qrDataUrl || ''; $('result-url').textContent = s.downloadUrl || '';
     const hasWifi = Boolean(s.wifiQrDataUrl && s.wifiSsid);
     $('wifi-qr-card').classList.toggle('hidden', !hasWifi);
@@ -610,11 +694,16 @@
   }
   function enterResultStage(session, printRes, autoSec) {
     stopStepTimer();
+    clearShots();
     st.lastSession = session || st.lastSession; setStage('RESULT');
+    const hasMp4 = Boolean(st.lastSession && st.lastSession.mp4Url);
     const hasGif = Boolean(st.lastSession && st.lastSession.gifUrl);
-    $('tab-gif').classList.toggle('hidden', !hasGif);
+    $('tab-gif').classList.toggle('hidden', !(hasGif || hasMp4));
+    $('tab-gif').textContent = I18n.t(hasMp4 ? 'tabLiveVideo' : 'tabGif');
     $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary');
-    $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden');
+    $('result-photo').classList.remove('hidden');
+    $('result-gif').classList.add('hidden');
+    if ($('result-mp4')) $('result-mp4').classList.add('hidden');
     renderResult(st.lastSession || {}, printRes);
     if (st.autoTimer) clearInterval(st.autoTimer);
     st.autoSec = Math.max(0, Number(autoSec != null ? autoSec : 45));
@@ -726,6 +815,7 @@
     navigator.mediaDevices.addEventListener('devicechange', () => {
       reportCameras();
       if (!$('booth-setup-modal').classList.contains('hidden')) refreshSetupCameras();
+      if (st.stage === 'CAPTURE' && !st.stream && !st.demo) startCamera();
     });
   }
 
@@ -1100,11 +1190,19 @@
   $('btn-confirm-complete').onclick = () => { if (Sfx) { Sfx.unlock(); Sfx.playStepForward(); } submitComplete(); };
   $('tab-photo').onclick = () => {
     if (Sfx) { Sfx.playTap(); Sfx.pulsePop($('result-photo')); }
-    $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary'); $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden');
+    $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary');
+    $('result-photo').classList.remove('hidden');
+    $('result-gif').classList.add('hidden');
+    if ($('result-mp4')) $('result-mp4').classList.add('hidden');
   };
   $('tab-gif').onclick = () => {
-    if (Sfx) { Sfx.playSparkle(); Sfx.pulsePop($('result-gif')); }
-    $('tab-gif').classList.add('btn-primary'); $('tab-photo').classList.remove('btn-primary'); $('result-gif').classList.remove('hidden'); $('result-photo').classList.add('hidden');
+    const useMp4 = Boolean(st.lastSession && st.lastSession.mp4Url && $('result-mp4'));
+    const target = useMp4 ? $('result-mp4') : $('result-gif');
+    if (Sfx) { Sfx.playSparkle(); Sfx.pulsePop(target); }
+    $('tab-gif').classList.add('btn-primary'); $('tab-photo').classList.remove('btn-primary');
+    $('result-photo').classList.add('hidden');
+    $('result-gif').classList.toggle('hidden', useMp4);
+    if ($('result-mp4')) $('result-mp4').classList.toggle('hidden', !useMp4);
   };
   $('btn-finish').onclick = async () => {
     if (Sfx) { Sfx.unlock(); Sfx.playStepBack(); }

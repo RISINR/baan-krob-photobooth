@@ -58,10 +58,26 @@
 
   const FILTERS = [
     { id: 'natural', key: 'filterNatural', css: 'brightness(1.03) saturate(1.06)' },
-    { id: 'soft-glow', key: 'filterSoftGlow', css: 'brightness(1.09) contrast(0.94) saturate(1.06)' },
-    { id: 'zine-bw', key: 'filterZineBw', css: 'grayscale(1) contrast(1.45) brightness(0.96)' },
-    { id: 'vintage', key: 'filterVintage', css: 'sepia(0.32) contrast(1.06) brightness(1.03) saturate(0.82)' }
+    { id: 'soft-glow', key: 'filterSoftGlow', css: 'brightness(1.09) contrast(0.95) saturate(1.06)' },
+    { id: 'zine-bw', key: 'filterZineBw', css: 'grayscale(1) brightness(1.03) contrast(1.45)' },
+    { id: 'vintage', key: 'filterVintage', css: 'sepia(0.32) brightness(1.03) contrast(1.06) saturate(0.82)' }
   ];
+
+  const STICKERS = [
+    { id: 'heart', glyph: '♥', label: 'Heart', color: '#ff5d8f' },
+    { id: 'sparkle', glyph: '✦', label: 'Spark', color: '#ffb703' },
+    { id: 'star', glyph: '★', label: 'Star', color: '#ffd166' },
+    { id: 'crown', glyph: '♛', label: 'Crown', color: '#f59e0b' },
+    { id: 'bow', glyph: '⋈', label: 'Bow', color: '#fb7185' },
+    { id: 'camera', glyph: '◉', label: 'Cam', color: '#38bdf8' },
+    { id: 'cat', glyph: '🐱', label: 'Kitty', color: '#f97316' },
+    { id: 'flower', glyph: '✿', label: 'Flower', color: '#f472b6' },
+    { id: 'paw', glyph: '🐾', label: 'Paw', color: '#a78bfa' },
+    { id: 'sun', glyph: '☀', label: 'Sun', color: '#facc15' },
+    { id: 'note', glyph: '♪', label: 'Music', color: '#34d399' },
+    { id: 'kiss', glyph: '❥', label: 'Love', color: '#e11d48' }
+  ];
+  const CAPTION_COLORS = ['#2c2420', '#ffffff', '#e11d48', '#2563eb', '#d97706', '#059669'];
 
   const getLayoutDef = (id) => LAYOUT_DEFS[id] || LAYOUT_DEFS['4-grid'];
   const getSlots = (id) => getLayoutDef(id).slots;
@@ -71,6 +87,17 @@
   let stepIndex = 0;
   let drawGen = 0;
   let canvasBound = false;
+  let dragStickerIdx = -1;
+  let dragOffset = { x: 0, y: 0 };
+
+  function getActiveSteps() {
+    if (!bridge || !bridge.st) return STEPS.slice();
+    return STEPS.filter((s) => (typeof s.isEnabled === 'function' ? s.isEnabled(bridge) : true));
+  }
+
+  function isStepEnabled(id) {
+    return getActiveSteps().some((s) => s.id === id);
+  }
 
   function clampInt(val, min, max, fallback) {
     const n = Number(val);
@@ -141,21 +168,108 @@
     return best;
   }
 
+  function drawStickerShape(ctx, item, scale, selected) {
+    const def = STICKERS.find((s) => s.id === item.id) || STICKERS[0];
+    const x = item.x * scale;
+    const y = item.y * scale;
+    const sz = Math.max(18, Math.round((item.size || 104) * scale));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.font = `700 ${sz}px "Prompt", "IBM Plex Sans Thai", "Segoe UI Emoji", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, Math.round(sz * 0.14));
+    ctx.strokeStyle = '#ffffff';
+    ctx.strokeText(def.glyph, 0, 0);
+    ctx.fillStyle = def.color;
+    ctx.fillText(def.glyph, 0, 0);
+    if (selected) {
+      const box = sz * 0.65;
+      ctx.strokeStyle = '#d95b3c';
+      ctx.lineWidth = Math.max(1.5, 4 * scale);
+      ctx.setLineDash([Math.max(4, 8 * scale), Math.max(3, 6 * scale)]);
+      ctx.strokeRect(-box, -box, box * 2, box * 2);
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  function drawOverlayDecorations(ctx, st, scale, showSelection) {
+    const stickers = Array.isArray(st.stickers) ? st.stickers : [];
+    stickers.forEach((item, idx) => {
+      drawStickerShape(ctx, item, scale, showSelection && st.selectedStickerIdx === idx);
+    });
+    const cap = String(st.caption || '').trim();
+    if (cap) {
+      const fs = Math.max(10, Math.round(32 * scale));
+      const yPos = 1556 * scale;
+      ctx.save();
+      ctx.font = `700 ${fs}px "Prompt", "IBM Plex Sans Thai", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(3, 8 * scale);
+      const textCol = st.captionColor || '#2c2420';
+      ctx.strokeStyle = textCol.toLowerCase() === '#ffffff' ? '#2c2420' : '#ffffff';
+      const drawAt = (cx) => {
+        ctx.strokeText(cap, cx, yPos);
+        ctx.fillStyle = textCol;
+        ctx.fillText(cap, cx, yPos);
+      };
+      if (st.layoutId === 'dual-strip') {
+        drawAt(310 * scale);
+        drawAt(930 * scale);
+      } else {
+        drawAt(620 * scale);
+      }
+      ctx.restore();
+    }
+  }
+
   function bindCanvasClick() {
     if (canvasBound || !bridge) return;
     const cv = bridge.$('studio-canvas');
     if (!cv) return;
     canvasBound = true;
-    cv.addEventListener('click', (e) => {
-      const step = STEPS[stepIndex];
-      if (!step || step.id !== 'pick') return;
-      const st = bridge.st;
+    const toCanvasCoords = (e) => {
       const rect = cv.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const x = ((e.clientX - rect.left) / rect.width) * 1240;
-      const y = ((e.clientY - rect.top) / rect.height) * 1748;
+      if (!rect.width || !rect.height) return null;
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * 1240,
+        y: ((e.clientY - rect.top) / rect.height) * 1748
+      };
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      const activeSteps = getActiveSteps();
+      const step = activeSteps[stepIndex];
+      if (!step) return;
+      const pt = toCanvasCoords(e);
+      if (!pt) return;
+      const st = bridge.st;
+      if (step.id === 'stickers' && Array.isArray(st.stickers)) {
+        let hitIdx = -1;
+        for (let i = st.stickers.length - 1; i >= 0; i -= 1) {
+          const s = st.stickers[i];
+          const r = (s.size || 104) * 0.72;
+          if (Math.abs(pt.x - s.x) <= r && Math.abs(pt.y - s.y) <= r) {
+            hitIdx = i;
+            break;
+          }
+        }
+        st.selectedStickerIdx = hitIdx;
+        if (hitIdx >= 0) {
+          dragStickerIdx = hitIdx;
+          dragOffset = { x: pt.x - st.stickers[hitIdx].x, y: pt.y - st.stickers[hitIdx].y };
+          if (typeof cv.setPointerCapture === 'function') try { cv.setPointerCapture(e.pointerId); } catch (_e) {}
+          bridge.unlockAudio();
+        }
+        render();
+        return;
+      }
+      if (step.id !== 'pick') return;
       const slots = getSlots(st.layoutId);
-      const hit = slots.find((sl) => x >= sl.x && x <= sl.x + sl.w && y >= sl.y && y <= sl.y + sl.h);
+      const hit = slots.find((sl) => pt.x >= sl.x && pt.x <= sl.x + sl.w && pt.y >= sl.y && pt.y <= sl.y + sl.h);
       if (!hit) return;
       bridge.unlockAudio();
       if (isSlotFilled(st, st.picked[hit.s]) && st.activeSlot === hit.s) {
@@ -167,6 +281,20 @@
       }
       render();
     });
+    cv.addEventListener('pointermove', (e) => {
+      if (dragStickerIdx < 0) return;
+      const st = bridge.st;
+      const item = st.stickers && st.stickers[dragStickerIdx];
+      if (!item) return;
+      const pt = toCanvasCoords(e);
+      if (!pt) return;
+      item.x = Math.max(48, Math.min(1192, Math.round(pt.x - dragOffset.x)));
+      item.y = Math.max(48, Math.min(1700, Math.round(pt.y - dragOffset.y)));
+      drawCanvas();
+    });
+    const endDrag = () => { dragStickerIdx = -1; };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
   }
 
   function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -288,8 +416,10 @@
     const scale = cv.width / 1240;
     const layoutDef = getLayoutDef(st.layoutId);
     const slots = layoutDef.slots;
-    const step = STEPS[stepIndex];
+    const activeSteps = getActiveSteps();
+    const step = activeSteps[stepIndex];
     const isPickStep = !step || step.id === 'pick';
+    const isStickersStep = step && step.id === 'stickers';
     const fCss = buildFilterCss();
 
     ctx.fillStyle = '#ffffff';
@@ -367,6 +497,9 @@
         if (myGen !== drawGen) return;
         if (fi) ctx.drawImage(fi, 0, 0, cv.width, cv.height);
       }
+      if (st.cfg.featureStudioStickers !== false) {
+        drawOverlayDecorations(ctx, st, scale, isStickersStep);
+      }
       if (st.cfg.stampDate !== false) {
         const now = new Date();
         const label = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
@@ -403,6 +536,7 @@
 
   const Step1PickPhotos = {
     id: 'pick',
+    panelId: 'pick-section',
     titleKey: 'studioStep1Title',
     getTimeoutSeconds: (ctx) => clampInt(ctx.st.cfg.studioPickSeconds, 15, 300, 60),
     onEnter(ctx) {
@@ -418,6 +552,7 @@
       const count = getPhotoCount(st.layoutId);
       $('pick-section').classList.remove('hidden');
       $('decorate-section').classList.add('hidden');
+      if ($('stickers-section')) $('stickers-section').classList.add('hidden');
       $('studio-hint').textContent = I18n.t('pickStepHint', { n: count });
 
       const lpr = $('layout-picker-row');
@@ -484,6 +619,7 @@
 
       const pg = $('pick-grid');
       pg.replaceChildren();
+      const canSingleRetake = st.cfg.featureSingleRetake !== false && st.cfg.allowRetake !== false && !st.retakeUsed && typeof ctx.onRetakeSingleShot === 'function';
       st.shots.forEach((s, idx) => {
         const pos = st.picked.indexOf(idx);
         const btn = document.createElement('button');
@@ -503,6 +639,20 @@
           badge.className = 'pick-badge';
           badge.textContent = String(pos + 1);
           nodes.push(badge);
+        }
+        if (canSingleRetake) {
+          const rt = document.createElement('span');
+          rt.className = 'pick-retake-chip';
+          rt.setAttribute('role', 'button');
+          rt.setAttribute('title', I18n.t('retakeShotTitle', { n: idx + 1 }));
+          rt.textContent = '↻';
+          rt.onclick = (ev) => {
+            ev.stopPropagation();
+            unlockAudio();
+            if (ctx.Sfx) ctx.Sfx.playUnpop();
+            ctx.onRetakeSingleShot(idx);
+          };
+          nodes.push(rt);
         }
         btn.replaceChildren(...nodes);
         btn.onclick = () => {
@@ -567,6 +717,18 @@
         };
       }
 
+      const retakeShotBtn = $('btn-retake-shot');
+      if (retakeShotBtn) {
+        retakeShotBtn.classList.toggle('hidden', !canSingleRetake);
+        retakeShotBtn.onclick = () => {
+          if (!canSingleRetake) return;
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playUnpop();
+          const curShotIdx = isSlotFilled(st, st.picked[st.activeSlot]) ? st.picked[st.activeSlot] : 0;
+          ctx.onRetakeSingleShot(curShotIdx);
+        };
+      }
+
       const retakeBtn = $('btn-retake');
       if (retakeBtn) {
         retakeBtn.classList.toggle('hidden', !(st.captureMode === '4-direct' && st.cfg.allowRetake !== false && !st.retakeUsed));
@@ -591,6 +753,7 @@
 
   const Step2Decorate = {
     id: 'decorate',
+    panelId: 'decorate-section',
     titleKey: 'studioStep2Title',
     getTimeoutSeconds: (ctx) => clampInt(ctx.st.cfg.studioDecorateSeconds, 15, 300, 60),
     onEnter(ctx) {
@@ -600,6 +763,7 @@
       const { $, st, I18n, unlockAudio, tone, frameUrl, onComplete } = ctx;
       $('pick-section').classList.add('hidden');
       $('decorate-section').classList.remove('hidden');
+      if ($('stickers-section')) $('stickers-section').classList.add('hidden');
       $('studio-hint').textContent = I18n.t('decorateStepHint');
 
       const curCount = getPhotoCount(st.layoutId);
@@ -693,8 +857,161 @@
       }
 
       const confirmBtn = $('btn-confirm-complete');
+      const hasStep3 = isStepEnabled('stickers');
       if (confirmBtn) {
         confirmBtn.disabled = !allSlotsFilled(st) || st.isSubmitting;
+        confirmBtn.textContent = I18n.t(hasStep3 ? 'nextToStickersBtn' : 'confirmPrint');
+        confirmBtn.onclick = () => {
+          if (st.isSubmitting || !allSlotsFilled(st)) return;
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playStepForward();
+          if (hasStep3) goToStep('stickers');
+          else onComplete();
+        };
+      }
+    },
+    onTimeout(ctx) {
+      if (!allSlotsFilled(ctx.st)) autoFillEmptySlots(ctx);
+      ensureValidFrameForStep2(ctx.st);
+      if (isStepEnabled('stickers')) goToStep('stickers');
+      else ctx.onComplete();
+    }
+  };
+
+  const Step3Stickers = {
+    id: 'stickers',
+    panelId: 'stickers-section',
+    titleKey: 'studioStep3Title',
+    isEnabled: (ctx) => ctx.st.cfg.featureStudioStickers !== false,
+    getTimeoutSeconds: (ctx) => clampInt(ctx.st.cfg.studioDecorateSeconds, 15, 300, 60),
+    onEnter(ctx) {
+      if (!Array.isArray(ctx.st.stickers)) ctx.st.stickers = [];
+      if (ctx.st.selectedStickerIdx == null) ctx.st.selectedStickerIdx = -1;
+      if (!ctx.st.captionColor) ctx.st.captionColor = CAPTION_COLORS[0];
+    },
+    render(ctx) {
+      const { $, st, I18n, unlockAudio, onComplete } = ctx;
+      $('pick-section').classList.add('hidden');
+      $('decorate-section').classList.add('hidden');
+      if ($('stickers-section')) $('stickers-section').classList.remove('hidden');
+      $('studio-hint').textContent = I18n.t('stickersHint');
+
+      const pal = $('sticker-palette');
+      if (pal) {
+        pal.replaceChildren();
+        STICKERS.forEach((stk, idx) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn sticker-btn';
+          const icon = document.createElement('span');
+          icon.textContent = stk.glyph;
+          icon.style.color = stk.color;
+          const lbl = document.createElement('span');
+          lbl.className = 'sticker-btn-lbl';
+          lbl.textContent = stk.label;
+          b.replaceChildren(icon, lbl);
+          b.onclick = () => {
+            unlockAudio();
+            if (!Array.isArray(st.stickers)) st.stickers = [];
+            if (st.stickers.length >= 8) st.stickers.shift();
+            const offset = (st.stickers.length % 4) * 52 - 78;
+            st.stickers.push({ id: stk.id, x: 620 + offset, y: 840 + ((idx % 3) - 1) * 70, size: 112 });
+            st.selectedStickerIdx = st.stickers.length - 1;
+            if (ctx.Sfx) { ctx.Sfx.playPop(st.stickers.length); ctx.Sfx.spawnBurst(b, { glyphs: [stk.glyph, '✦'], count: 5 }); }
+            render();
+          };
+          pal.appendChild(b);
+        });
+      }
+
+      const selValid = Array.isArray(st.stickers) && st.selectedStickerIdx >= 0 && st.selectedStickerIdx < st.stickers.length;
+      const smallBtn = $('btn-sticker-smaller');
+      const largeBtn = $('btn-sticker-larger');
+      const delBtn = $('btn-sticker-del');
+      const clearBtn = $('btn-stickers-clear');
+      if (smallBtn) {
+        smallBtn.classList.toggle('hidden', !selValid);
+        smallBtn.onclick = () => {
+          if (!selValid) return;
+          st.stickers[st.selectedStickerIdx].size = Math.max(56, (st.stickers[st.selectedStickerIdx].size || 112) - 18);
+          render();
+        };
+      }
+      if (largeBtn) {
+        largeBtn.classList.toggle('hidden', !selValid);
+        largeBtn.onclick = () => {
+          if (!selValid) return;
+          st.stickers[st.selectedStickerIdx].size = Math.min(220, (st.stickers[st.selectedStickerIdx].size || 112) + 18);
+          render();
+        };
+      }
+      if (delBtn) {
+        delBtn.classList.toggle('hidden', !selValid);
+        delBtn.onclick = () => {
+          if (!selValid) return;
+          st.stickers.splice(st.selectedStickerIdx, 1);
+          st.selectedStickerIdx = -1;
+          if (ctx.Sfx) ctx.Sfx.playUnpop();
+          render();
+        };
+      }
+      if (clearBtn) {
+        clearBtn.disabled = !(Array.isArray(st.stickers) && st.stickers.length) && !String(st.caption || '').trim();
+        clearBtn.onclick = () => {
+          st.stickers = [];
+          st.selectedStickerIdx = -1;
+          st.caption = '';
+          if ($('studio-caption-inp')) $('studio-caption-inp').value = '';
+          if (ctx.Sfx) ctx.Sfx.playUnpop();
+          render();
+        };
+      }
+
+      const capInp = $('studio-caption-inp');
+      if (capInp) {
+        if (capInp.value !== (st.caption || '')) capInp.value = st.caption || '';
+        capInp.oninput = () => {
+          st.caption = capInp.value.slice(0, 32);
+          drawCanvas();
+        };
+      }
+
+      const colBox = $('caption-colors');
+      if (colBox) {
+        colBox.replaceChildren();
+        CAPTION_COLORS.forEach((hex) => {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'caption-color-dot' + ((st.captionColor || CAPTION_COLORS[0]) === hex ? ' selected' : '');
+          dot.style.background = hex;
+          dot.setAttribute('aria-label', hex);
+          dot.onclick = () => {
+            unlockAudio();
+            st.captionColor = hex;
+            render();
+          };
+          colBox.appendChild(dot);
+        });
+      }
+
+      const backBtn = $('btn-stickers-back');
+      if (backBtn) {
+        backBtn.onclick = () => {
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playStepBack();
+          goToStep('decorate');
+        };
+      }
+      const finishBtn = $('btn-confirm-stickers');
+      if (finishBtn) {
+        finishBtn.disabled = !allSlotsFilled(st) || st.isSubmitting;
+        finishBtn.textContent = I18n.t('confirmPrint');
+        finishBtn.onclick = () => {
+          if (st.isSubmitting || !allSlotsFilled(st)) return;
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playStepForward();
+          onComplete();
+        };
       }
     },
     onTimeout(ctx) {
@@ -704,7 +1021,7 @@
     }
   };
 
-  const STEPS = [Step1PickPhotos, Step2Decorate];
+  const STEPS = [Step1PickPhotos, Step2Decorate, Step3Stickers];
 
   function registerStep(stepDef) {
     if (!stepDef || !stepDef.id) throw new Error('registerStep requires stepDef.id');
@@ -719,7 +1036,8 @@
     const bar = $('studio-stepper');
     if (!bar) return;
     bar.replaceChildren();
-    STEPS.forEach((step, idx) => {
+    const activeSteps = getActiveSteps();
+    activeSteps.forEach((step, idx) => {
       const isActive = idx === stepIndex;
       const isDone = idx < stepIndex;
       const item = document.createElement('div');
@@ -733,7 +1051,7 @@
       lbl.textContent = I18n.t(step.titleKey).replace(/^\d+\.\s*/, '');
       item.replaceChildren(num, lbl);
       bar.appendChild(item);
-      if (idx < STEPS.length - 1) {
+      if (idx < activeSteps.length - 1) {
         const arrow = document.createElement('span');
         arrow.className = 'stepper-arrow';
         arrow.setAttribute('aria-hidden', 'true');
@@ -756,18 +1074,21 @@
   function render() {
     if (!bridge) return;
     const { $, st, copiesText } = bridge;
+    const activeSteps = getActiveSteps();
+    if (stepIndex >= activeSteps.length) stepIndex = Math.max(0, activeSteps.length - 1);
     bindCanvasClick();
     $('studio-copies-pill').textContent = copiesText(st.session && st.session.copies);
     $('studio-error').classList.add('hidden');
     renderStepper();
-    const step = STEPS[stepIndex];
+    const step = activeSteps[stepIndex];
     if (step && typeof step.render === 'function') step.render(bridge);
     drawCanvas();
   }
 
   function startCurrentStepTimer() {
     if (!bridge) return;
-    const step = STEPS[stepIndex];
+    const activeSteps = getActiveSteps();
+    const step = activeSteps[stepIndex];
     if (!step || typeof step.getTimeoutSeconds !== 'function') return;
     const secs = step.getTimeoutSeconds(bridge);
     updateTimerPill(secs);
@@ -777,19 +1098,42 @@
   function goToStep(idxOrId) {
     if (!bridge) return;
     const prevIdx = stepIndex;
+    const activeSteps = getActiveSteps();
     const targetIdx = typeof idxOrId === 'number'
       ? idxOrId
-      : STEPS.findIndex((s) => s.id === idxOrId);
-    if (targetIdx < 0 || targetIdx >= STEPS.length) return;
+      : activeSteps.findIndex((s) => s.id === idxOrId);
+    if (targetIdx < 0 || targetIdx >= activeSteps.length) return;
     stepIndex = targetIdx;
-    const step = STEPS[stepIndex];
+    const step = activeSteps[stepIndex];
     if (step && typeof step.onEnter === 'function') step.onEnter(bridge);
     render();
-    const panel = bridge.$(stepIndex === 0 ? 'pick-section' : 'decorate-section');
+    const panel = step && step.panelId ? bridge.$(step.panelId) : bridge.$('pick-section');
     if (panel && bridge.Sfx && prevIdx !== stepIndex) {
       bridge.Sfx.pulsePop(panel, stepIndex > prevIdx ? 'step-enter-next' : 'step-enter-back');
     }
     startCurrentStepTimer();
+  }
+
+  function exportOverlayBlob() {
+    if (!bridge || !bridge.st) return Promise.resolve(null);
+    const st = bridge.st;
+    if (st.cfg.featureStudioStickers === false) return Promise.resolve(null);
+    const hasStickers = Array.isArray(st.stickers) && st.stickers.length > 0;
+    const hasCaption = Boolean(String(st.caption || '').trim());
+    if (!hasStickers && !hasCaption) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const cv = document.createElement('canvas');
+      cv.width = 1240;
+      cv.height = 1748;
+      const ctx = cv.getContext('2d');
+      if (!ctx) { cv.width = cv.height = 0; return resolve(null); }
+      drawOverlayDecorations(ctx, st, 1, false);
+      cv.toBlob((blob) => {
+        cv.width = 0;
+        cv.height = 0;
+        resolve(blob || null);
+      }, 'image/png');
+    });
   }
 
   function enter() {
@@ -808,13 +1152,17 @@
     st.frameId = def ? def.id : null;
     st.picked = Array(getPhotoCount(st.layoutId)).fill(null);
     st.activeSlot = 0;
+    st.stickers = [];
+    st.selectedStickerIdx = -1;
+    st.caption = '';
     st.isSubmitting = false;
     goToStep(0);
   }
 
   function handleTimeout() {
     if (!bridge) return;
-    const step = STEPS[stepIndex];
+    const activeSteps = getActiveSteps();
+    const step = activeSteps[stepIndex];
     if (step && typeof step.onTimeout === 'function') step.onTimeout(bridge);
   }
 
@@ -833,14 +1181,15 @@
     getSlots,
     getPhotoCount,
     registerStep,
-    getSteps: () => STEPS.slice(),
+    getSteps: () => getActiveSteps(),
     getStepIndex: () => stepIndex,
-    getCurrentStep: () => STEPS[stepIndex] || null,
+    getCurrentStep: () => getActiveSteps()[stepIndex] || null,
     init,
     enter,
     goToStep,
     render,
     drawCanvas,
+    exportOverlayBlob,
     updateTimerPill,
     autoFillEmptySlots,
     allSlotsFilled

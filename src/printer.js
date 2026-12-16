@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const execFileAsync = (cmd, args) => new Promise((resolve, reject) => {
-  execFile(cmd, args, { windowsHide: true, timeout: 30000 }, (err, stdout, stderr) => {
+  execFile(cmd, args, { windowsHide: true, timeout: 30000, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout, stderr) => {
     if (err) return reject(new Error((stderr || stdout || err.message || '').trim() || `Command failed: ${cmd}`));
     resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
   });
@@ -16,6 +16,7 @@ function appendMockPrintLog(dataDir, entry) {
   let logs = [];
   if (fs.existsSync(logPath)) try { const p = JSON.parse(fs.readFileSync(logPath, 'utf8')); if (Array.isArray(p)) logs = p; } catch (_) {}
   logs.push(entry);
+  if (logs.length > 200) logs = logs.slice(-200);
   const tmp = `${logPath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(logs, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, logPath);
@@ -61,9 +62,11 @@ try {
   $sizes = @($doc.PrinterSettings.PaperSizes)
   $a6 = $sizes | Where-Object { $_.PaperName -match 'A6|105\\s*[x×]\\s*148' } | Select-Object -First 1
   if (-not $a6) { $a6 = $sizes | Where-Object { $_.Width -ge 395 -and $_.Width -le 430 -and $_.Height -ge 565 -and $_.Height -le 605 } | Select-Object -First 1 }
+  if (-not $a6) { $a6 = $sizes | Where-Object { $_.Width -ge 565 -and $_.Width -le 605 -and $_.Height -ge 395 -and $_.Height -le 430 } | Select-Object -First 1 }
   if (-not $a6) { $a6 = $sizes | Where-Object { $_.PaperName -match 'Postcard|Hagaki|4\\s*[x×]\\s*6' } | Select-Object -First 1 }
   if (-not $a6) { $a6 = $sizes | Where-Object { $_.PaperName -match '100\\s*[x×]\\s*150|\\bKG\\b|4x6' } | Select-Object -First 1 }
   if ($a6) { $doc.DefaultPageSettings.PaperSize = $a6 }
+  $doc.DefaultPageSettings.Landscape = $false
   $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
   $doc.add_PrintPage({ param($s, $e)
     $b = $e.PageBounds; $r = [Math]::Min($b.Width / $img.Width, $b.Height / $img.Height)
@@ -88,17 +91,23 @@ function parseCupsPageSizeOptions(lpoptionsOutput) {
   return rawChoices.map((c) => c.replace(/^\*/, '')).filter(Boolean);
 }
 
+const linuxMediaCache = new Map();
+const clearLinuxMediaCache = () => linuxMediaCache.clear();
+
 async function detectLinuxMedia(printerName = '') {
+  const cacheKey = String(printerName || '__default__');
+  const cached = linuxMediaCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 300_000) return cached.media;
   try {
     const args = [...(printerName ? ['-p', printerName] : []), '-l'];
     const { stdout } = await execFileAsync('lpoptions', args);
     const choices = parseCupsPageSizeOptions(stdout);
     for (const candidate of LINUX_MEDIA_PRIORITY) {
       const hit = choices.find((c) => c.toLowerCase() === candidate.toLowerCase());
-      if (hit) return hit;
+      if (hit) { linuxMediaCache.set(cacheKey, { media: hit, ts: Date.now() }); return hit; }
     }
     const regexHit = choices.find((c) => /(?:^a6$|105.*148|100.*150|4x6|postcard|hagaki|^kg$)/i.test(c));
-    if (regexHit) return regexHit;
+    if (regexHit) { linuxMediaCache.set(cacheKey, { media: regexHit, ts: Date.now() }); return regexHit; }
   } catch (_) {}
   return 'A6';
 }
@@ -106,13 +115,15 @@ async function detectLinuxMedia(printerName = '') {
 function buildLinuxPrintArgs({ filePath, copies = 1, printerName = '', media = 'A6' }) {
   const n = Math.max(1, Math.round(Number(copies) || 1));
   const chosenMedia = String(media || 'A6').trim() || 'A6';
-  return [
+  const args = [
     '-n', String(n),
     '-o', `media=${chosenMedia}`,
     '-o', 'fit-to-page',
-    ...(printerName ? ['-d', String(printerName)] : []),
-    path.resolve(String(filePath || ''))
   ];
+  if (/borderless/i.test(chosenMedia)) args.push('-o', 'print-scaling=fill');
+  if (printerName) args.push('-d', String(printerName));
+  args.push(path.resolve(String(filePath || '')));
+  return args;
 }
 
 async function printWindows({ filePath, copies, printerName }) {
@@ -120,21 +131,30 @@ async function printWindows({ filePath, copies, printerName }) {
   await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript]);
 }
 
+let printQueueTail = Promise.resolve();
+function enqueuePrint(fn) {
+  const run = printQueueTail.then(fn, fn);
+  printQueueTail = run.catch(() => {});
+  return run;
+}
+
 async function printImage({ filePath, copies = 1, printMode = 'mock', printerName = '', dataDir, sessionId }) {
   const n = Number(copies) || 0;
   if (n <= 0) return { printed: false, mode: printMode, copies: 0, message: 'โหมดไฟล์ดิจิทัลเท่านั้น (ไม่พิมพ์)' };
-  if (printMode === 'mock') {
-    if (dataDir) appendMockPrintLog(dataDir, { timestamp: new Date().toISOString(), sessionId: sessionId || null, filePath, copies: n, printerName: printerName || 'DEFAULT_MOCK' });
-    return { printed: true, mode: 'mock', copies: n, simulated: true, message: `จำลองการพิมพ์ ${n} ใบเรียบร้อย` };
-  }
-  if (!filePath || !fs.existsSync(filePath)) throw new Error(`ไม่พบไฟล์สำหรับพิมพ์: ${filePath}`);
-  if (process.platform === 'win32') await printWindows({ filePath, copies: n, printerName });
-  else if (process.platform === 'linux' || process.platform === 'darwin') {
-    const media = await detectLinuxMedia(printerName);
-    const args = buildLinuxPrintArgs({ filePath, copies: n, printerName, media });
-    await execFileAsync('lp', args);
-  } else throw new Error(`ไม่รองรับการพิมพ์บนระบบปฏิบัติการ: ${process.platform}`);
-  return { printed: true, mode: 'live', copies: n, simulated: false, message: `ส่งคำสั่งพิมพ์ ${n} ใบแล้ว` };
+  return enqueuePrint(async () => {
+    if (printMode === 'mock') {
+      if (dataDir) appendMockPrintLog(dataDir, { timestamp: new Date().toISOString(), sessionId: sessionId || null, filePath, copies: n, printerName: printerName || 'DEFAULT_MOCK' });
+      return { printed: true, mode: 'mock', copies: n, simulated: true, message: `จำลองการพิมพ์ ${n} ใบเรียบร้อย` };
+    }
+    if (!filePath || !fs.existsSync(filePath)) throw new Error(`ไม่พบไฟล์สำหรับพิมพ์: ${filePath}`);
+    if (process.platform === 'win32') await printWindows({ filePath, copies: n, printerName });
+    else if (process.platform === 'linux' || process.platform === 'darwin') {
+      const media = await detectLinuxMedia(printerName);
+      const args = buildLinuxPrintArgs({ filePath, copies: n, printerName, media });
+      await execFileAsync('lp', args);
+    } else throw new Error(`ไม่รองรับการพิมพ์บนระบบปฏิบัติการ: ${process.platform}`);
+    return { printed: true, mode: 'live', copies: n, simulated: false, message: `ส่งคำสั่งพิมพ์ ${n} ใบแล้ว` };
+  });
 }
 
-module.exports = { printImage, listPrinters, buildWindowsPrintScript, buildLinuxPrintArgs, detectLinuxMedia, parseCupsPageSizeOptions };
+module.exports = { printImage, listPrinters, buildWindowsPrintScript, buildLinuxPrintArgs, detectLinuxMedia, parseCupsPageSizeOptions, clearLinuxMediaCache };

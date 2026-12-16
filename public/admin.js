@@ -17,9 +17,16 @@
   const JOB_STATUS = { sent: ['สำเร็จ', 'p-ok'], mock: ['ทดสอบ', 'p-warn'], failed: ['ล้มเหลว', 'p-err'] };
   const LAYOUTS = { '1-poster': 'โปสเตอร์ 1 ช่อง', '2-grid': 'โปสการ์ด 2 ช่อง', '4-grid': '4 ช่อง A6', 'dual-strip': 'สตริปคู่ 2x6', '6-grid': '6 ช่อง A6' };
   const FILTERS = { natural: 'ธรรมชาติ', 'soft-glow': 'เกาหลีละมุน', 'zine-bw': 'ขาวดำ Zine', vintage: 'ฟิล์มวินเทจ' };
-  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'cameraDeviceId', 'defaultFilter', 'boothRulesText'];
-  const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'rulesTimeoutSeconds', 'captureReadySeconds', 'studioPickSeconds', 'studioDecorateSeconds', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation'];
-  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
+  const LAYOUT_SLOTS = {
+    '1-poster': [{ x: 90, y: 180, w: 1060, h: 1320 }],
+    '2-grid': [{ x: 90, y: 180, w: 1060, h: 640 }, { x: 90, y: 860, w: 1060, h: 640 }],
+    '4-grid': [{ x: 60, y: 172, w: 542, h: 660 }, { x: 638, y: 172, w: 542, h: 660 }, { x: 60, y: 868, w: 542, h: 660 }, { x: 638, y: 868, w: 542, h: 660 }],
+    'dual-strip': [0, 1, 2, 3].flatMap((i) => [{ x: 40, y: 96 + i * 368, w: 540, h: 344 }, { x: 660, y: 96 + i * 368, w: 540, h: 344 }]),
+    '6-grid': [{ x: 60, y: 172, w: 542, h: 432 }, { x: 638, y: 172, w: 542, h: 432 }, { x: 60, y: 634, w: 542, h: 432 }, { x: 638, y: 634, w: 542, h: 432 }, { x: 60, y: 1096, w: 542, h: 432 }, { x: 638, y: 1096, w: 542, h: 432 }]
+  };
+  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'cameraDeviceId', 'defaultFilter', 'boothRulesText', 'promptPayId'];
+  const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'rulesTimeoutSeconds', 'captureReadySeconds', 'studioPickSeconds', 'studioDecorateSeconds', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation', 'autoPruneDays'];
+  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate', 'lowRamMode', 'featureSingleRetake', 'featureStudioStickers', 'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr'];
 
   const safeSessionGet = (k) => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } };
   const safeSessionSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch {} };
@@ -35,7 +42,17 @@
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtTime = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '-' : d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.'; };
-  const defaultPrice = (c) => Number(c === 2 ? (S.cfg.price2Copies ?? 150) : c === 1 ? (S.cfg.price1Copy ?? 100) : (S.cfg.priceDigital ?? 60));
+  const defaultPrice = (c) => {
+    const n = Math.max(0, Math.round(Number(c) || 0));
+    const p1 = Number(S.cfg.price1Copy ?? 100);
+    const p2 = Number(S.cfg.price2Copies ?? 150);
+    const pd = Number(S.cfg.priceDigital ?? 60);
+    if (n === 0) return pd;
+    if (n === 1) return p1;
+    if (n === 2) return p2;
+    const extra = Math.max(0, (p2 - p1) || Math.round(p1 / 2));
+    return p2 + (n - 2) * extra;
+  };
 
   function toast(msg, kind = '') {
     const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = msg;
@@ -145,8 +162,12 @@
   }
 
   function selectCopies(copies) {
-    S.copies = Number(copies);
+    S.copies = Math.max(0, Math.min(10, Math.round(Number(copies) || 0)));
     document.querySelectorAll('[data-copies]').forEach((x) => x.classList.toggle('active', Number(x.dataset.copies) === S.copies));
+    const valEl = $('copy-count-val');
+    if (valEl) valEl.textContent = S.copies === 0 ? 'ดิจิทัล' : `${S.copies} ใบ`;
+    if ($('copy-minus-btn')) $('copy-minus-btn').disabled = S.copies <= 0;
+    if ($('copy-plus-btn')) $('copy-plus-btn').disabled = S.copies >= 10;
     const price = defaultPrice(S.copies);
     $('unlock-price').value = String(price);
     if (price === 0) setPaymentMethod('free', { syncPrice: false });
@@ -165,6 +186,12 @@
     $('copy-price-1').textContent = `${defaultPrice(1)}฿`;
     $('copy-price-2').textContent = `${defaultPrice(2)}฿`;
     $('copy-price-0').textContent = `${defaultPrice(0)}฿`;
+    if ($('copy-count-val')) $('copy-count-val').textContent = S.copies === 0 ? 'ดิจิทัล' : `${S.copies} ใบ`;
+    const ppBtn = $('show-promptpay-btn');
+    if (ppBtn) {
+      const canPp = Boolean(S.cfg.featurePromptPayQr && String(S.cfg.promptPayId || '').trim());
+      ppBtn.classList.toggle('hidden', !canPp);
+    }
     const standby = S.state === 'STANDBY';
     $('unlock-btn').disabled = !standby;
     if (standby) {
@@ -217,6 +244,8 @@
     $('receipt-w-58')?.classList.toggle('active', rw === 58);
     $('receipt-w-80')?.classList.toggle('active', rw === 80);
     if ($('printer-select').options.length) $('printer-select').value = S.cfg.printerName || '';
+    if ($('frame-builder-panel')) $('frame-builder-panel').classList.toggle('hidden', S.cfg.featureFrameBuilder === false);
+    if ($('settings-dirty-pill')) $('settings-dirty-pill').classList.toggle('hidden', !S.settingsDirty);
     renderCameras();
   }
 
@@ -289,6 +318,15 @@
       } else {
         diskPill.classList.add('hidden');
       }
+    }
+    const ramPill = $('ram-status-pill');
+    if (ramPill && h.rssMB && h.totalRamMB) {
+      ramPill.textContent = `RAM ${h.rssMB} / ${h.totalRamMB} MB`;
+      ramPill.classList.remove('hidden');
+    }
+    const ffPill = $('ffmpeg-status-pill');
+    if (ffPill) {
+      ffPill.textContent = h.ffmpegAvailable ? 'พร้อมใช้งาน' : 'ยังไม่ได้ติดตั้ง (ใช้ GIF แทน)';
     }
     const box = $('ops-alerts');
     if (!box) return;
@@ -725,7 +763,7 @@
   function connectWs() {
     if (!S.token) return;
     disconnectWs();
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?role=admin`);
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?role=admin&token=${encodeURIComponent(S.token)}`);
     S.ws = ws; $('ws-pill').className = 'pill p-warn'; $('ws-text').textContent = 'WS: กำลังเชื่อม';
     ws.onopen = () => { S.wsRetry = 0; $('ws-pill').className = 'pill p-ok'; $('ws-text').textContent = 'WS: สด'; S.pingTimer = setInterval(() => ws.readyState === 1 && ws.send('{"type":"PING"}'), 20000); };
     ws.onmessage = (ev) => {
@@ -763,6 +801,105 @@
     }
   }
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
+  function drawFrameAlignmentOverlay(layoutId) {
+    const cv = $('frame-align-canvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const sx = cv.width / 1240, sy = cv.height / 1748;
+    const slots = LAYOUT_SLOTS[layoutId] || LAYOUT_SLOTS['4-grid'];
+    ctx.strokeStyle = 'rgba(37, 99, 235, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    slots.forEach((sl, i) => {
+      ctx.strokeRect(sl.x * sx, sl.y * sy, sl.w * sx, sl.h * sy);
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.85)';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(`#${i + 1}`, sl.x * sx + 4, sl.y * sy + 13);
+    });
+    if (layoutId === 'dual-strip') {
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.9)';
+      ctx.beginPath(); ctx.moveTo(620 * sx, 0); ctx.lineTo(620 * sx, cv.height); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  function renderFrameBuilderOnCanvas(cv, opts) {
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const w = cv.width, h = cv.height, s = w / 1240;
+    ctx.clearRect(0, 0, w, h);
+    if (opts.style === 'gradient') {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, opts.bg1); g.addColorStop(1, opts.bg2);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    } else if (opts.style === 'film') {
+      ctx.fillStyle = '#181412'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      for (let y = 30 * s; y < h - 20 * s; y += 64 * s) {
+        ctx.fillRect(10 * s, y, 18 * s, 28 * s);
+        ctx.fillRect(w - 28 * s, y, 18 * s, 28 * s);
+      }
+    } else if (opts.style === 'dots') {
+      ctx.fillStyle = opts.bg1; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = opts.bg2;
+      for (let y = 40 * s; y < h; y += 95 * s) {
+        for (let x = 40 * s; x < w; x += 95 * s) {
+          ctx.beginPath(); ctx.arc(x, y, 16 * s, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    } else {
+      ctx.fillStyle = opts.bg1; ctx.fillRect(0, 0, w, h);
+    }
+    const slots = LAYOUT_SLOTS[opts.layout] || LAYOUT_SLOTS['4-grid'];
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    slots.forEach((sl) => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(sl.x * s, sl.y * s, sl.w * s, sl.h * s);
+    });
+    ctx.restore();
+    ctx.strokeStyle = opts.bg2;
+    ctx.lineWidth = Math.max(1.5, 4 * s);
+    slots.forEach((sl) => ctx.strokeRect(sl.x * s, sl.y * s, sl.w * s, sl.h * s));
+    ctx.fillStyle = opts.style === 'film' ? '#fff8ef' : opts.textColor;
+    ctx.textAlign = 'center';
+    if (opts.title) {
+      ctx.font = `bold ${Math.round(52 * s)}px Prompt, sans-serif`;
+      ctx.fillText(opts.title, w / 2, 102 * s);
+    }
+    if (opts.sub) {
+      ctx.font = `600 ${Math.round(30 * s)}px Prompt, sans-serif`;
+      ctx.fillText(opts.sub, w / 2, (opts.layout === 'dual-strip' ? 1630 : 1620) * s);
+    }
+  }
+
+  function getFrameBuilderOpts() {
+    return {
+      name: ($('fb-name')?.value || 'กรอบอีเวนต์').trim(),
+      layout: $('fb-layout')?.value || '4-grid',
+      style: $('fb-style')?.value || 'solid',
+      bg1: $('fb-bg1')?.value || '#fff7ed',
+      bg2: $('fb-bg2')?.value || '#fbcfe8',
+      title: ($('fb-title')?.value || '').trim(),
+      sub: ($('fb-sub')?.value || '').trim(),
+      textColor: $('fb-text-color')?.value || '#261c16'
+    };
+  }
+
+  async function openPromptPayModal(amountVal, overrideId = '') {
+    try {
+      const qs = new URLSearchParams({ amount: String(Math.max(0, Number(amountVal) || 0)) });
+      if (overrideId) qs.set('id', overrideId);
+      const r = await api(`/api/admin/promptpay-qr?${qs.toString()}`);
+      $('pp-qr-img').src = r.qrDataUrl;
+      $('pp-amount').textContent = `${r.amount}฿`;
+      $('pp-id-label').textContent = `PromptPay: ${r.promptPayId}`;
+      $('promptpay-modal').classList.remove('hidden');
+      document.body.classList.add('modal-open');
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
   function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
   async function saveSettings(patch, okMsg) {
     try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); const np = defaultPrice(S.copies); $('unlock-price').value = String(np); syncPaymentFromPrice(np); if (Sfx) Sfx.playSparkle(); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
@@ -835,6 +972,10 @@
     });
     $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; if (Sfx) { Sfx.unlock(); Sfx.playTap(); } try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
     document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); Sfx.pulsePop(b); } selectCopies(b.dataset.copies); }));
+    $('copy-minus-btn')?.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); } selectCopies(S.copies - 1); });
+    $('copy-plus-btn')?.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); } selectCopies(S.copies + 1); });
+    $('show-promptpay-btn')?.addEventListener('click', () => openPromptPayModal($('unlock-price').value));
+    $('pp-test-btn')?.addEventListener('click', () => openPromptPayModal(S.cfg.price1Copy || 100, $('s-promptPayId')?.value || ''));
     document.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); Sfx.pulsePop(b); } setPaymentMethod(b.dataset.pay, { syncPrice: true }); }));
     $('price-normal-btn').addEventListener('click', () => {
       if (Sfx) Sfx.playTap();
@@ -967,23 +1108,32 @@
       const b = ev.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act, id = encodeURIComponent(b.dataset.id);
       if (act === 'del-peer') confirmAction('ยกเลิกจับคู่ตู้', `ยกเลิกเชื่อมต่อ "${b.dataset.name}" ใช่หรือไม่?`, async () => { try { await api(`/api/admin/peers/${id}`, { method: 'DELETE' }); await refreshPeers(); toast('ยกเลิกจับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); } });
-      if (act === 'peer-unlock') try { await api(`/api/admin/peers/${id}/unlock`, { method: 'POST', body: JSON.stringify({ copies: S.copies }) }); await refreshPeers(); toast('ปลดล็อกตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      if (act === 'peer-unlock') try { await api(`/api/admin/peers/${id}/unlock`, { method: 'POST', body: JSON.stringify({ copies: S.copies, priceOverride: $('unlock-price').value, paymentMethod: S.paymentMethod }) }); await refreshPeers(); toast('ปลดล็อกตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
       if (act === 'peer-reset') try { await api(`/api/admin/peers/${id}/reset`, { method: 'POST' }); await refreshPeers(); toast('รีเซ็ตตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
     };
     $('peers-control-list').addEventListener('click', onPeerAct);
     $('peers-list').addEventListener('click', onPeerAct);
 
     $('tab-settings')?.addEventListener('input', (ev) => {
-      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) S.settingsDirty = true;
+      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) {
+        S.settingsDirty = true;
+        $('settings-dirty-pill')?.classList.remove('hidden');
+      }
     });
     $('tab-settings')?.addEventListener('change', (ev) => {
-      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) S.settingsDirty = true;
+      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) {
+        S.settingsDirty = true;
+        $('settings-dirty-pill')?.classList.remove('hidden');
+      }
     });
     ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => $(`s-${k}`).addEventListener('input', () => { $(`v-${k}`).textContent = Number($(`s-${k}`).value).toFixed(2); }));
     $('save-all-settings-btn').addEventListener('click', () => {
       const patch = {};
-      CFG_TEXT.forEach((k) => { patch[k] = $(`s-${k}`).value; }); CFG_NUM.forEach((k) => { patch[k] = Number($(`s-${k}`).value); }); CFG_BOOL.forEach((k) => { patch[k] = $(`s-${k}`).checked; });
+      CFG_TEXT.forEach((k) => { const el = $(`s-${k}`); if (el) patch[k] = el.value; });
+      CFG_NUM.forEach((k) => { const el = $(`s-${k}`); if (el) patch[k] = Number(el.value); });
+      CFG_BOOL.forEach((k) => { const el = $(`s-${k}`); if (el) patch[k] = el.checked; });
       S.settingsDirty = false;
+      $('settings-dirty-pill')?.classList.add('hidden');
       saveSettings(patch, 'บันทึกการตั้งค่าทั้งหมดแล้ว');
     });
     $('export-cfg-btn').addEventListener('click', (e) => { e.preventDefault(); api('/api/admin/settings/export').then((d) => { const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = 'baan-krob-config.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }).catch((err) => toast(err.message, 'err')); });
@@ -1025,7 +1175,54 @@
       catch (e) { box.textContent = e.message; box.className = 'alert alert-err mt-sm'; }
     });
     $('jobs-list').addEventListener('click', async (ev) => { const b = ev.target.closest('[data-act="retry-job"]'); if (!b) return; try { await api(`/api/admin/print-jobs/${encodeURIComponent(b.dataset.id)}/retry`, { method: 'POST' }); toast('สั่งพิมพ์ใหม่แล้ว', 'ok'); refreshJobs().catch(() => {}); } catch (e) { toast(e.message, 'err'); } });
-    $('frame-file').addEventListener('change', () => { if (S.previewUrl) { URL.revokeObjectURL(S.previewUrl); S.previewUrl = null; } const f = $('frame-file').files?.[0]; $('frame-file-name').textContent = f ? f.name : 'ยังไม่ได้เลือกไฟล์'; if (!f) { $('frame-preview-box').classList.add('hidden'); return; } S.previewUrl = URL.createObjectURL(f); $('frame-preview-img').src = S.previewUrl; $('frame-preview-box').classList.remove('hidden'); });
+    $('frame-file').addEventListener('change', () => {
+      if (S.previewUrl) { URL.revokeObjectURL(S.previewUrl); S.previewUrl = null; }
+      const f = $('frame-file').files?.[0];
+      $('frame-file-name').textContent = f ? f.name : 'ยังไม่ได้เลือกไฟล์';
+      if (!f) { $('frame-preview-box').classList.add('hidden'); return; }
+      S.previewUrl = URL.createObjectURL(f);
+      const previewImg = $('frame-preview-img');
+      previewImg.onload = () => {
+        const w = previewImg.naturalWidth, h = previewImg.naturalHeight;
+        const okDim = w === 1240 && h === 1748;
+        if ($('frame-meta-pill')) $('frame-meta-pill').textContent = `ขนาดไฟล์: ${w}×${h} px ${okDim ? '✓ พอดี 1240×1748' : '(ระบบจะปรับขนาดอัตโนมัติ)'}`;
+        const lEl = document.querySelector('input[name="layout"]:checked');
+        drawFrameAlignmentOverlay(lEl ? lEl.value : '4-grid');
+      };
+      previewImg.src = S.previewUrl;
+      $('frame-preview-box').classList.remove('hidden');
+    });
+    document.querySelectorAll('input[name="layout"]').forEach((r) => r.addEventListener('change', () => {
+      if (!$('frame-preview-box').classList.contains('hidden')) drawFrameAlignmentOverlay(r.value);
+    }));
+    ['fb-name', 'fb-layout', 'fb-style', 'fb-bg1', 'fb-bg2', 'fb-title', 'fb-sub', 'fb-text-color'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('input', () => renderFrameBuilderOnCanvas($('fb-canvas'), getFrameBuilderOpts()));
+      if (el) el.addEventListener('change', () => renderFrameBuilderOnCanvas($('fb-canvas'), getFrameBuilderOpts()));
+    });
+    renderFrameBuilderOnCanvas($('fb-canvas'), getFrameBuilderOpts());
+    $('fb-create-btn')?.addEventListener('click', async () => {
+      const opts = getFrameBuilderOpts();
+      if (!opts.name) return toast('กรุณาระบุชื่อกรอบที่จะบันทึก', 'err');
+      $('fb-create-btn').disabled = true;
+      try {
+        const fullCv = document.createElement('canvas');
+        fullCv.width = 1240; fullCv.height = 1748;
+        renderFrameBuilderOnCanvas(fullCv, opts);
+        const blob = await new Promise((resolve) => fullCv.toBlob(resolve, 'image/png'));
+        fullCv.width = 0; fullCv.height = 0;
+        if (!blob) throw new Error('สร้างไฟล์ PNG ไม่สำเร็จ');
+        const fd = new FormData();
+        fd.append('name', opts.name);
+        fd.append('layout', opts.layout);
+        fd.append('file', blob, 'custom-frame.png');
+        await api('/api/admin/frames', { method: 'POST', body: fd });
+        await refreshFrames();
+        if (Sfx) Sfx.playSparkle();
+        toast(`สร้างและเพิ่มกรอบ "${opts.name}" แล้ว`, 'ok');
+      } catch (e) { toast(e.message, 'err'); }
+      finally { $('fb-create-btn').disabled = false; }
+    });
     $('frame-form').addEventListener('submit', async (ev) => {
       ev.preventDefault(); if (!$('frame-file').files?.[0]) return toast('กรุณาเลือกไฟล์กรอบรูป PNG', 'err');
       const layoutEl = document.querySelector('input[name="layout"]:checked') || document.querySelector('[name="layout"]');
@@ -1075,6 +1272,7 @@
       if (e.key === 'Escape') {
         if (!$('confirm-modal').classList.contains('hidden')) { e.preventDefault(); closeModal('confirm-modal'); return; }
         if (!$('session-modal').classList.contains('hidden')) { e.preventDefault(); closeModal('session-modal'); return; }
+        if (!$('promptpay-modal')?.classList.contains('hidden')) { e.preventDefault(); closeModal('promptpay-modal'); return; }
       }
       if ($('admin-app').classList.contains('hidden')) return;
       if ($('tab-control').classList.contains('hidden')) return;

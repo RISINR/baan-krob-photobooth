@@ -10,6 +10,7 @@ if exist "data\server.pid" (
   del /q "data\server.pid" >nul 2>&1
 )
 
+taskkill /FI "WINDOWTITLE eq Baan Krob PhotoBooth Launcher*" /T /F >nul 2>&1
 taskkill /FI "WINDOWTITLE eq BaanKrobPhotoBoothServer*" /T /F >nul 2>&1
 echo [OK] Stop command completed.
 timeout /t 2 >nul

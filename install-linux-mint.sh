@@ -10,9 +10,32 @@ echo "===================================================="
 
 chmod +x "$APP_DIR/start-booth.sh" "$APP_DIR/stop-booth.sh" "$APP_DIR/check-system.sh" "$APP_DIR/install-linux-mint.sh"
 
+NEED_NODE20=0
+if ! command -v node >/dev/null 2>&1; then
+  NEED_NODE20=1
+else
+  NODE_MAJOR="$(node -e "console.log((process.versions.node||'0').split('.')[0])" 2>/dev/null || echo 0)"
+  if [ "$NODE_MAJOR" -lt 18 ]; then
+    NEED_NODE20=1
+  fi
+fi
+
+if [ "$NEED_NODE20" -eq 1 ]; then
+  echo "[SETUP] Node.js 18+ is missing or outdated (Linux Mint default APT may ship Node 12)."
+  echo "Recommended: install Node.js 20 LTS from NodeSource:"
+  echo "  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs"
+  if command -v sudo >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    read -r -p "Install Node.js 20 LTS via NodeSource now? [Y/n] " N_ANS || N_ANS="n"
+    if [[ "${N_ANS:-Y}" =~ ^[Yy]$ ]]; then
+      curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
+    fi
+  fi
+fi
+
 MISSING_APT=()
 command -v node >/dev/null 2>&1 || MISSING_APT+=(nodejs npm)
-command -v lp >/dev/null 2>&1 || MISSING_APT+=(cups system-config-printer)
+command -v lp >/dev/null 2>&1 || MISSING_APT+=(cups system-config-printer printer-driver-gutenprint)
+command -v ffmpeg >/dev/null 2>&1 || MISSING_APT+=(ffmpeg)
 
 HAS_BROWSER=0
 for B in google-chrome chromium chromium-browser microsoft-edge brave-browser firefox; do

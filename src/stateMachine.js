@@ -46,7 +46,7 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
     unlock({ copies = 1, revenue, paymentMethod, idleTimeoutSeconds = 180 } = {}) {
       if (state !== STATES.STANDBY) throw stateErr(`ไม่สามารถปลดล็อกได้ในสถานะ ${state}`, 409);
       const parsed = Number(copies);
-      if (![0, 1, 2].includes(parsed)) throw stateErr('จำนวนใบพิมพ์ต้องเป็น 0, 1 หรือ 2 เท่านั้น', 400);
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10) throw stateErr('จำนวนใบพิมพ์ต้องเป็นจำนวนเต็ม 0–10 ใบเท่านั้น', 400);
       const hasRev = revenue !== undefined && Number.isFinite(Number(revenue));
       let cleanRev = hasRev ? Math.max(0, Math.round(Number(revenue))) : undefined;
       let resolvedPayment = cleanRev === 0 ? 'free' : 'cash';

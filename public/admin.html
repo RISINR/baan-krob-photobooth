@@ -50,6 +50,22 @@
     </div>
   </div>
 
+  <div id="promptpay-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pp-title">
+    <div class="modal-backdrop" data-close="promptpay-modal"></div>
+    <div class="modal-card modal-sm" style="text-align:center">
+      <div class="modal-head">
+        <h3 id="pp-title" class="m-title">สแกนจ่าย PromptPay QR</h3>
+        <button type="button" class="btn btn-sm" data-close="promptpay-modal">ปิด</button>
+      </div>
+      <div class="pp-qr-wrap">
+        <img id="pp-qr-img" alt="PromptPay QR" />
+      </div>
+      <p id="pp-amount" class="pp-amount tnum">0฿</p>
+      <p id="pp-id-label" class="muted sm tnum" style="margin:0 0 12px"></p>
+      <button type="button" class="btn btn-primary btn-full" data-close="promptpay-modal">ลูกค้าโอนแล้ว / ปิดหน้าต่าง</button>
+    </div>
+  </div>
+
   <div id="login-screen" class="login-wrap">
     <section class="panel login-card">
       <svg class="admin-emblem" viewBox="0 0 44 36" width="44" height="36" aria-hidden="true">
@@ -183,6 +199,15 @@
               </button>
             </div>
 
+            <div class="copy-stepper-bar mt-xs">
+              <span class="muted sm">จำนวนใบกำหนดเอง (1–10 ใบ สำหรับกลุ่มใหญ่):</span>
+              <div class="copy-stepper-ctrls">
+                <button type="button" id="copy-minus-btn" class="btn btn-sm" aria-label="ลดจำนวนใบ">-</button>
+                <strong id="copy-count-val" class="tnum">1 ใบ</strong>
+                <button type="button" id="copy-plus-btn" class="btn btn-sm" aria-label="เพิ่มจำนวนใบ">+</button>
+              </div>
+            </div>
+
             <div class="pos-checkout-row mt-sm">
               <div class="pos-price-col">
                 <label class="lbl pos-helper-hide" for="unlock-price">ราคาจริงรอบนี้ (บาท — ปรับลดหรือถ่ายฟรีได้)</label>
@@ -211,6 +236,7 @@
                     <span class="pay-code tnum">PROMO</span>
                   </button>
                 </div>
+                <button type="button" id="show-promptpay-btn" class="btn btn-sm btn-full mt-xs hidden">แสดง QR PromptPay ยอดตรง</button>
               </div>
             </div>
 
@@ -398,13 +424,50 @@
                   <span id="frame-file-name" class="muted sm">ยังไม่ได้เลือกไฟล์ (พื้นหลังโปร่งใส)</span>
                   <input id="frame-file" type="file" accept="image/png,.png" class="hidden" />
                 </label>
-                <div id="frame-preview-box" class="checkerboard preview-box hidden"><img id="frame-preview-img" alt="ตัวอย่างกรอบ" /></div>
+                <div id="frame-preview-box" class="checkerboard preview-box hidden">
+                  <div class="frame-align-wrap">
+                    <img id="frame-preview-img" alt="ตัวอย่างกรอบ" />
+                    <canvas id="frame-align-canvas" width="310" height="437" aria-hidden="true"></canvas>
+                  </div>
+                  <div id="frame-meta-pill" class="muted sm tnum center mt-xs"></div>
+                </div>
                 <button type="submit" id="frame-upload-btn" class="btn btn-primary btn-full">อัปโหลดกรอบรูป</button>
               </form>
             </div>
             <div class="panel">
               <div class="p-head"><h2>รายการกรอบรูปทั้งหมด</h2></div>
               <div id="frames-list" class="stack-sm"></div>
+            </div>
+          </div>
+
+          <div id="frame-builder-panel" class="panel mt-md">
+            <div class="p-head">
+              <h2>สร้างกรอบรูปในเบราว์เซอร์ (Visual Frame Builder)</h2>
+              <span class="pill">1240 × 1748 PNG</span>
+            </div>
+            <div class="fb-grid">
+              <div class="fb-preview-col">
+                <div class="checkerboard fb-canvas-wrap">
+                  <canvas id="fb-canvas" width="310" height="437"></canvas>
+                </div>
+              </div>
+              <div class="fb-controls-col stack-sm">
+                <div class="grid-2">
+                  <div><label class="lbl" for="fb-name">ชื่อกรอบที่จะบันทึก</label><input id="fb-name" class="inp" type="text" value="กรอบอีเวนต์พิเศษ" maxlength="60" /></div>
+                  <div><label class="lbl" for="fb-layout">เลย์เอาต์ช่องภาพ</label><select id="fb-layout" class="inp"><option value="4-grid">4 ช่อง A6</option><option value="dual-strip">สตริปคู่ 2x6</option><option value="1-poster">โปสเตอร์ 1 ช่อง</option><option value="2-grid">โปสการ์ด 2 ช่อง</option><option value="6-grid">6 ช่อง A6</option></select></div>
+                </div>
+                <div class="grid-3">
+                  <div><label class="lbl" for="fb-style">สไตล์พื้นหลัง</label><select id="fb-style" class="inp"><option value="solid">สีพื้นมินิมอล</option><option value="gradient">ไล่สีพาสเทล</option><option value="film">ฟิล์มสีเข้มคลาสสิก</option><option value="dots">ลายจุด Polka</option></select></div>
+                  <div><label class="lbl" for="fb-bg1">สีหลัก</label><input id="fb-bg1" class="inp fb-color" type="color" value="#fff7ed" /></div>
+                  <div><label class="lbl" for="fb-bg2">สีรอง</label><input id="fb-bg2" class="inp fb-color" type="color" value="#fbcfe8" /></div>
+                </div>
+                <div class="grid-3">
+                  <div><label class="lbl" for="fb-title">หัวเรื่อง / ชื่อร้าน</label><input id="fb-title" class="inp" type="text" value="BAAN KROB" maxlength="40" /></div>
+                  <div><label class="lbl" for="fb-sub">ข้อความล่าง / วันที่</label><input id="fb-sub" class="inp" type="text" value="ART &amp; FRAME STUDIO" maxlength="50" /></div>
+                  <div><label class="lbl" for="fb-text-color">สีตัวอักษร</label><input id="fb-text-color" class="inp fb-color" type="color" value="#261c16" /></div>
+                </div>
+                <button type="button" id="fb-create-btn" class="btn btn-primary btn-full">สร้างและเพิ่มเป็นกรอบรูปใช้งานทันที</button>
+              </div>
             </div>
           </div>
         </section>
@@ -582,13 +645,14 @@
 
           <div class="set-section">
             <aside class="set-aside">
-              <h2>8. พื้นที่เก็บภาพ</h2>
+              <h2>8. พื้นที่เก็บภาพ &amp; แรม</h2>
               <p>ลบไฟล์รูปถ่ายเก่าในเครื่อง (สถิติยอดขาย กรอบรูป และบัญชีกำไรยังอยู่ครบ)</p>
             </aside>
             <div class="panel">
               <div class="p-head">
-                <h2>ปริมาณพื้นที่ใช้งาน</h2>
+                <h2>ปริมาณพื้นที่ใช้งาน &amp; หน่วยความจำ</h2>
                 <div class="row-gap">
+                  <span id="ram-status-pill" class="pill tnum hidden">RAM -</span>
                   <span id="disk-free-pill" class="pill tnum hidden">ว่าง - MB</span>
                   <span id="storage-pill" class="pill tnum">0 MB</span>
                 </div>
@@ -598,11 +662,44 @@
                 <button type="button" class="btn btn-sm" data-clean-days="30">เก่ากว่า 30 วัน</button>
                 <button type="button" class="btn btn-sm btn-danger" data-clean-days="0">ล้างรูปทั้งหมด</button>
               </div>
+              <div class="mt-sm">
+                <label class="lbl" for="s-autoPruneDays">ลบรูปเก่าอัตโนมัติ (วัน — 0 = ปิด, เก็บบัญชีขายไว้ครบ)</label>
+                <input id="s-autoPruneDays" class="inp tnum" type="number" min="0" max="365" value="0" />
+              </div>
+            </div>
+          </div>
+
+          <div class="set-section">
+            <aside class="set-aside">
+              <h2>9. ฟีเจอร์เสริม &amp; โหมดประหยัดแรม 4 GB</h2>
+              <p>เลือกเปิด/ปิดแต่ละฟีเจอร์ได้อิสระ และปรับจูนสำหรับเครื่องคอมพิวเตอร์ RAM 4 GB</p>
+            </aside>
+            <div class="panel">
+              <div class="grid-2">
+                <label class="toggle-row"><span>โหมดประหยัดแรม (แนะนำสำหรับ RAM 4 GB)</span><input id="s-lowRamMode" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>ถ่ายซ่อมทีละรูป (Single-Shot Retake)</span><input id="s-featureSingleRetake" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>Studio ขั้นที่ 3: สติ๊กเกอร์ &amp; ข้อความ</span><input id="s-featureStudioStickers" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>สร้างวิดีโอ Live MP4 (<span id="ffmpeg-status-pill">เช็ค ffmpeg...</span>)</span><input id="s-featureMp4Video" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>ตัวสร้างกรอบรูปในเบราว์เซอร์ (Frame Builder)</span><input id="s-featureFrameBuilder" type="checkbox" checked /></label>
+                <label class="toggle-row"><span>เปิดแสดง PromptPay QR ยอดตรงที่หน้า POS</span><input id="s-featurePromptPayQr" type="checkbox" /></label>
+              </div>
+              <div class="grid-2 mt-sm">
+                <div>
+                  <label class="lbl" for="s-promptPayId">รหัส PromptPay ร้าน (เบอร์ 10 หลัก หรือเลขบัตร/ผู้เสียภาษี 13 หลัก)</label>
+                  <div class="row-gap">
+                    <input id="s-promptPayId" class="inp tnum" type="text" placeholder="เช่น 0812345678" maxlength="32" />
+                    <button type="button" id="pp-test-btn" class="btn btn-sm">ทดสอบ QR</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="sticky-save-bar">
-            <span class="save-note muted sm">ตรวจสอบค่าที่ปรับแล้วกดบันทึกเพื่อให้มีผลทันทีที่หน้าจอตู้</span>
+            <div class="row-gap">
+              <span id="settings-dirty-pill" class="pill p-warn hidden">มีการแก้ไข (ยังไม่บันทึก)</span>
+              <span class="save-note muted sm">ตรวจสอบค่าที่ปรับแล้วกดบันทึกเพื่อให้มีผลทันทีที่หน้าจอตู้</span>
+            </div>
             <button type="button" id="save-all-settings-btn" class="btn btn-primary btn-unlock">บันทึกการตั้งค่าทั้งหมด</button>
           </div>
         </section>

@@ -200,7 +200,8 @@ body {
     linear-gradient(var(--tick), var(--tick)) bottom right / 1.5px 14px no-repeat;
 }
 
-.dl-media img {
+.dl-media img,
+.dl-media video {
   position: relative;
   z-index: 1;
   max-height: 460px;
@@ -210,8 +211,15 @@ body {
   background: #fffdf8;
   padding: 5px;
   border-radius: 4px;
-  border: 1px solid color-mix(in oklab, var(--border) 65%, #000 18%);
+  border: 1px solid var(--border);
+  border-color: color-mix(in oklab, var(--border) 65%, #000 18%);
   box-shadow: var(--shadow-lg);
+}
+.dl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
 }
 
 .dl-full {
@@ -245,6 +253,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  background: var(--surface-2);
   background: color-mix(in oklab, var(--surface-2) 60%, var(--surface));
   padding: 7px;
   border-radius: var(--radius-sm);

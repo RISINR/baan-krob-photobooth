@@ -11,6 +11,7 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
   const tokensPath = path.join(dataDir, 'admin-tokens.json');
   const validTokens = new Map();
   const failedLogins = new Map();
+  const failedPairings = new Map();
 
   const pruneExpiredTokens = (now = Date.now()) => {
     let pruned = false;
@@ -21,6 +22,19 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
       }
     }
     return pruned;
+  };
+
+  const isValidToken = (token) => {
+    const tok = String(token || '').trim();
+    if (!tok) return false;
+    const exp = validTokens.get(tok);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+      validTokens.delete(tok);
+      saveTokens();
+      return false;
+    }
+    return true;
   };
 
   const saveTokens = () => {
@@ -55,7 +69,22 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
     return bufExp.length > 0 && bufVal.length === bufExp.length && crypto.timingSafeEqual(bufVal, bufExp);
   };
 
-  const verifyPin = (pin) => verifySecret(configManager.get().adminPin, pin);
+  const verifyPin = (pin) => {
+    const stored = String(configManager.get().adminPin || '');
+    const candidate = String(pin ?? '');
+    if (stored.startsWith('scrypt$')) {
+      const parts = stored.split('$');
+      if (parts.length !== 3 || !parts[1] || !parts[2]) return false;
+      try {
+        const expectedBuf = Buffer.from(parts[2], 'hex');
+        const derivedBuf = crypto.scryptSync(candidate, parts[1], expectedBuf.length || 32);
+        return expectedBuf.length > 0 && derivedBuf.length === expectedBuf.length && crypto.timingSafeEqual(derivedBuf, expectedBuf);
+      } catch (_) {
+        return false;
+      }
+    }
+    return verifySecret(stored, candidate);
+  };
 
   const extractToken = (req) => {
     const hdr = req.headers.authorization || '';
@@ -64,21 +93,26 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
 
   const requireAdmin = (req, res, next) => {
     const token = extractToken(req);
-    const exp = token ? validTokens.get(token) : undefined;
-    if (!exp) return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบผู้ดูแล' });
-    if (exp <= Date.now()) {
-      validTokens.delete(token);
-      saveTokens();
-      return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบผู้ดูแล' });
-    }
+    if (!isValidToken(token)) return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบผู้ดูแล' });
     return next();
   };
 
-  const requirePairingCode = (req, res, next) => (
-    verifySecret(configManager.get().pairingCode, req.headers['x-pairing-code'])
-      ? next()
-      : res.status(401).json({ ok: false, error: 'รหัสจับคู่ตู้ไม่ถูกต้อง' })
-  );
+  const requirePairingCode = (req, res, next) => {
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    const recent = (failedPairings.get(clientIp) || []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= 10) {
+      failedPairings.set(clientIp, recent);
+      return res.status(429).json({ ok: false, error: 'กรอกรหัสจับคู่ผิดเกินกำหนด กรุณารอ 1 นาที' });
+    }
+    if (verifySecret(configManager.get().pairingCode, req.headers['x-pairing-code'])) {
+      failedPairings.delete(clientIp);
+      return next();
+    }
+    recent.push(now);
+    failedPairings.set(clientIp, recent);
+    return res.status(401).json({ ok: false, error: 'รหัสจับคู่ตู้ไม่ถูกต้อง' });
+  };
 
   function login(ip, pin) {
     const clientIp = ip || 'unknown';
@@ -115,6 +149,7 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
   return {
     verifySecret,
     verifyPin,
+    isValidToken,
     extractToken,
     requireAdmin,
     requirePairingCode,

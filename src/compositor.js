@@ -3,8 +3,46 @@ const path = require('path');
 const sharp = require('sharp');
 const { GIFEncoder, quantize, applyPalette } = require('gifenc');
 const { CANVAS_WIDTH, CANVAS_HEIGHT, DPI, LAYOUTS } = require('./layouts');
+const videoEncoder = require('./videoEncoder');
 
 const ensureDir = (p) => fs.mkdirSync(path.dirname(p), { recursive: true });
+const frameRawCache = new Map();
+let currentLowRamMode = true;
+
+function configureMemoryProfile(lowRamMode = true) {
+  currentLowRamMode = Boolean(lowRamMode);
+  try {
+    sharp.cache({ memory: currentLowRamMode ? 24 : 64, files: 0, items: currentLowRamMode ? 12 : 32 });
+    sharp.concurrency(currentLowRamMode ? 1 : 2);
+  } catch (_) {}
+  if (currentLowRamMode && frameRawCache.size > 4) frameRawCache.clear();
+  return { lowRamMode: currentLowRamMode };
+}
+
+configureMemoryProfile(true);
+
+async function loadCachedFrameRaw(framePath, targetW, targetH) {
+  if (!framePath || !fs.existsSync(framePath)) return null;
+  let mtimeMs = 0;
+  try { mtimeMs = Math.round(fs.statSync(framePath).mtimeMs || 0); } catch (_) {}
+  const key = `${framePath}:${mtimeMs}:${targetW}x${targetH}`;
+  if (frameRawCache.has(key)) {
+    const val = frameRawCache.get(key);
+    frameRawCache.delete(key);
+    frameRawCache.set(key, val);
+    return val;
+  }
+  const meta = await sharp(framePath).metadata();
+  let fp = sharp(framePath).ensureAlpha();
+  if (meta.width !== targetW || meta.height !== targetH) fp = fp.resize(targetW, targetH, { fit: 'fill' });
+  const rawObj = await fp.raw().toBuffer({ resolveWithObject: true });
+  frameRawCache.set(key, rawObj);
+  if (frameRawCache.size > 4) {
+    const oldestKey = frameRawCache.keys().next().value;
+    frameRawCache.delete(oldestKey);
+  }
+  return rawObj;
+}
 
 function applyFilter(pipeline, filterId, tuning = {}) {
   const b = Number.isFinite(Number(tuning.brightness)) ? Number(tuning.brightness) : 1.03;
@@ -46,7 +84,7 @@ function buildDateStampSvg(layoutId = '4-grid') {
   </svg>`);
 }
 
-async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', filterTuning, stampDate = false, framePath, outputPath }) {
+async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', filterTuning, stampDate = false, framePath, overlayBuffer = null, outputPath }) {
   if (!Array.isArray(photos) || !photos.length || !outputPath) throw new Error('compositeA6 requires photos and outputPath');
   const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
   const cache = new Map();
@@ -54,24 +92,27 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
   for (const slot of layout.slots) {
     const idx = slot.shotIndex % photos.length;
     const key = `${idx}:${slot.width}x${slot.height}:${filterId}`;
-    let buf = cache.get(key);
-    if (!buf) {
-      buf = await applyFilter(sharp(photos[idx]).rotate().resize(slot.width, slot.height, { fit: 'cover', position: 'centre' }), filterId, filterTuning)
-        .ensureAlpha().png().toBuffer();
-      cache.set(key, buf);
+    let slotRaw = cache.get(key);
+    if (!slotRaw) {
+      slotRaw = await applyFilter(sharp(photos[idx]).rotate().resize(slot.width, slot.height, { fit: 'cover', position: 'centre' }), filterId, filterTuning)
+        .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      cache.set(key, slotRaw);
     }
-    composites.push({ input: buf, left: slot.x, top: slot.y, blend: 'over' });
+    composites.push({ input: slotRaw.data, raw: { width: slotRaw.info.width, height: slotRaw.info.height, channels: slotRaw.info.channels }, left: slot.x, top: slot.y, blend: 'over' });
   }
-  if (framePath && fs.existsSync(framePath)) {
-    const meta = await sharp(framePath).metadata();
-    let fp = sharp(framePath).ensureAlpha();
-    if (meta.width !== CANVAS_WIDTH || meta.height !== CANVAS_HEIGHT) fp = fp.resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' });
-    composites.push({ input: await fp.png().toBuffer(), left: 0, top: 0, blend: 'over' });
+  const frameObj = await loadCachedFrameRaw(framePath, CANVAS_WIDTH, CANVAS_HEIGHT);
+  if (frameObj) {
+    composites.push({ input: frameObj.data, raw: { width: frameObj.info.width, height: frameObj.info.height, channels: frameObj.info.channels }, left: 0, top: 0, blend: 'over' });
+  }
+  if (overlayBuffer && overlayBuffer.length > 0) {
+    const ov = await sharp(overlayBuffer).ensureAlpha().resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+    composites.push({ input: ov.data, raw: { width: ov.info.width, height: ov.info.height, channels: ov.info.channels }, left: 0, top: 0, blend: 'over' });
   }
   if (stampDate) composites.push({ input: buildDateStampSvg(layoutId), left: 0, top: 0, blend: 'over' });
   ensureDir(outputPath);
   await sharp({ create: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, channels: 4, background: '#ffffff' } })
     .composite(composites).withMetadata({ density: DPI }).png().toFile(outputPath);
+  cache.clear();
   return { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, dpi: DPI, outputPath };
 }
 
@@ -124,10 +165,12 @@ async function generateFramedLiveGif({
   filterTuning,
   stampDate = false,
   framePath,
+  overlayBuffer = null,
   outputPath,
   width = 480,
   frameDelayMs = 75,
-  holdDelayMs = 900
+  holdDelayMs = 900,
+  lowRamMode = false
 }) {
   const hasClips = Array.isArray(shotClips) && shotClips.some((c) => Array.isArray(c) && c.length > 0);
   const hasPhotos = Array.isArray(photos) && photos.length > 0;
@@ -136,12 +179,13 @@ async function generateFramedLiveGif({
   }
 
   const layout = LAYOUTS[layoutId] || LAYOUTS['4-grid'];
-  const gifW = Math.max(320, Math.min(540, Number(width) || 480));
+  const gifW = Math.max(320, Math.min(lowRamMode ? 400 : 540, Number(width) || 400));
   const gifH = Math.round(gifW * (CANVAS_HEIGHT / CANVAS_WIDTH));
   const scale = gifW / CANVAS_WIDTH;
 
-  const frameOverlay = framePath && fs.existsSync(framePath)
-    ? await sharp(framePath).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
+  const frameOverlay = await loadCachedFrameRaw(framePath, gifW, gifH);
+  const stickerOverlay = overlayBuffer && overlayBuffer.length > 0
+    ? await sharp(overlayBuffer).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
     : null;
   const dateOverlay = stampDate
     ? await sharp(buildDateStampSvg(layoutId)).ensureAlpha().resize(gifW, gifH, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
@@ -150,7 +194,8 @@ async function generateFramedLiveGif({
   const maxClipLen = hasClips
     ? shotClips.reduce((m, arr) => (Array.isArray(arr) ? Math.max(m, arr.length) : m), 0)
     : 0;
-  const frameCount = Math.max(2, Math.min(24, maxClipLen || 2));
+  const capFrames = lowRamMode ? 12 : 20;
+  const frameCount = Math.max(2, Math.min(capFrames, maxClipLen || 2));
   const shotTotal = Math.max(1, hasPhotos ? photos.length : shotClips.length);
 
   ensureDir(outputPath);
@@ -194,6 +239,15 @@ async function generateFramedLiveGif({
         blend: 'over'
       });
     }
+    if (stickerOverlay) {
+      composites.push({
+        input: stickerOverlay.data,
+        raw: { width: stickerOverlay.info.width, height: stickerOverlay.info.height, channels: stickerOverlay.info.channels },
+        left: 0,
+        top: 0,
+        blend: 'over'
+      });
+    }
     if (dateOverlay) {
       composites.push({
         input: dateOverlay.data,
@@ -214,6 +268,7 @@ async function generateFramedLiveGif({
 
     framesData.push(data);
   }
+  slotCache.clear();
 
   const palette = buildSharedGifPalette(framesData, 256);
   for (let t = 0; t < frameCount; t += 1) {
@@ -228,6 +283,13 @@ async function generateFramedLiveGif({
   gif.finish();
   fs.writeFileSync(outputPath, Buffer.from(gif.bytes()));
   return { width: gifW, height: gifH, frameCount, outputPath };
+}
+
+async function encodeFramedLiveMp4(opts) {
+  return videoEncoder.encodeFramedLiveMp4({
+    ...(opts || {}),
+    compositorHelpers: { applyFilter, buildDateStampSvg }
+  });
 }
 
 async function generateThumbnail({ inputPath, outputPath, width = 320 }) {
@@ -281,5 +343,7 @@ async function generateCalibrationSheet(outputPath) {
 
 module.exports = {
   CANVAS_WIDTH, CANVAS_HEIGHT, DPI, LAYOUTS,
-  buildDateStampSvg, compositeA6, generateGif, generateFramedLiveGif, generateThumbnail, validateFramePng, generateCalibrationSheet
+  configureMemoryProfile, applyFilter, buildDateStampSvg,
+  compositeA6, generateGif, generateFramedLiveGif, encodeFramedLiveMp4,
+  generateThumbnail, validateFramePng, generateCalibrationSheet
 };

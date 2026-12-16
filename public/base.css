@@ -162,6 +162,7 @@ button, input, select { font: inherit; color: inherit; }
   border: var(--border-w) solid var(--border);
   border-bottom: 4px solid var(--lip-soft);
   border-radius: var(--radius);
+  background: var(--surface-2);
   background: linear-gradient(to bottom var(--in-oklab), color-mix(in oklab, var(--surface-3) 35%, var(--surface-2)), var(--surface-2));
   color: var(--ink);
   font-weight: 600;
@@ -192,6 +193,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 .btn-primary {
+  background: var(--accent);
   background: linear-gradient(to bottom var(--in-oklab), color-mix(in oklab, var(--accent) 88%, #ffffff), var(--accent));
   color: var(--accent-ink);
   border-color: var(--lip);
@@ -223,6 +225,7 @@ button, input, select { font: inherit; color: inherit; }
   padding: 0.3125rem 0.75rem;
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-sm);
+  background: var(--surface-2);
   background: color-mix(in oklab, var(--surface-2) 86%, var(--surface));
   font-size: 0.875rem;
   font-weight: 600;

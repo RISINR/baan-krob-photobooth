@@ -38,7 +38,7 @@
     </section>
 
     <main class="dl-content hidden" id="dl-content">
-      <div class="dl-meta hidden" aria-label="Session details">
+      <div class="dl-meta" aria-label="Session details">
         <span class="pill dl-meta-pill" id="dl-frame"></span>
         <span class="pill dl-meta-pill" id="dl-time"></span>
       </div>
@@ -53,8 +53,19 @@
         <div class="dl-btn-stack">
           <a class="btn btn-primary dl-full" id="dl-photo-btn" href="#" download data-i18n="dlPhotoBtn">บันทึกรูปภาพ (A6)</a>
           <button type="button" class="btn dl-full hidden" id="dl-share-btn" data-i18n="dlShareBtn">แชร์ / ส่งลงมือถือ</button>
+          <p class="dl-tip hidden" id="dl-share-msg"></p>
         </div>
         <p class="dl-tip" data-i18n="dlSaveTip">บน iPhone / Android แตะค้างที่รูปเพื่อบันทึกลงอัลบั้มได้เช่นกัน</p>
+      </section>
+
+      <section class="dl-card hidden" id="dl-mp4-card">
+        <div class="dl-card-head">
+          <h2 data-i18n="dlMp4Title">วิดีโอ Live MP4 (ลง IG / TikTok)</h2>
+        </div>
+        <div class="dl-media dl-viewfinder">
+          <video id="dl-mp4-video" autoplay loop muted playsinline controls></video>
+        </div>
+        <a class="btn btn-primary dl-full" id="dl-mp4-btn" href="#" download data-i18n="dlMp4Btn">บันทึกวิดีโอ (MP4)</a>
       </section>
 
       <section class="dl-card">

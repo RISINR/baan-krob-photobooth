@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 
@@ -11,6 +12,7 @@ const { createStateMachine } = require('./stateMachine');
 const { createCompositorPool } = require('./compositorPool');
 const { createAuthManager } = require('./authManager');
 const { createWsHub } = require('./wsHub');
+const { detectFfmpeg, getCachedFfmpeg } = require('./videoEncoder');
 const { mountKioskRoutes } = require('./routes/kiosk');
 const { mountAdminRoutes } = require('./routes/admin');
 const defaultPrinter = require('./printer');
@@ -54,9 +56,24 @@ function createApp(options = {}) {
   const configManager = createConfigManager({ ...options, projectRoot });
   const storage = createStorage({ dataDir: configManager.get().dataDir, starterFramesDir });
   const compositor = options.compositor || createCompositorPool({ useWorker: options.useWorker !== false });
+  const applyCompositorMemoryProfile = () => {
+    const lowRam = configManager.get().lowRamMode !== false;
+    if (typeof compositor.configureMemoryProfile === 'function') {
+      Promise.resolve(compositor.configureMemoryProfile(lowRam)).catch(() => {});
+    }
+  };
+  applyCompositorMemoryProfile();
+  detectFfmpeg().catch(() => {});
   const authManager = createAuthManager({ configManager, dataDir: configManager.get().dataDir, adminTokenTtlMs: options.adminTokenTtlMs });
 
-  const defaultPriceForCopies = (copies, cfg = configManager.get()) => (copies === 2 ? cfg.price2Copies : copies === 1 ? cfg.price1Copy : cfg.priceDigital);
+  const defaultPriceForCopies = (copies, cfg = configManager.get()) => {
+    const n = Math.max(0, Math.round(Number(copies) || 0));
+    if (n === 0) return cfg.priceDigital;
+    if (n === 1) return cfg.price1Copy;
+    if (n === 2) return cfg.price2Copies;
+    const extraUnit = Math.max(0, (cfg.price2Copies - cfg.price1Copy) || Math.round(cfg.price1Copy / 2));
+    return cfg.price2Copies + (n - 2) * extraUnit;
+  };
   const parseUnlockInput = (body = {}) => {
     const cfg = configManager.get(), copies = body.copies !== undefined ? Number(body.copies) : cfg.defaultCopies;
     let revenue = defaultPriceForCopies(copies, cfg);
@@ -98,8 +115,9 @@ function createApp(options = {}) {
     const paperLowThreshold = Math.max(0, Number(cfg.paperLowThreshold) || 0);
     const freeDiskMB = disk.freeDiskMB !== undefined ? disk.freeDiskMB : null;
     const diskWarnMB = Math.max(50, Number(cfg.diskWarnMB) || 500);
+    const ffmpegInfo = getCachedFfmpeg();
     return {
-      isDefaultPin: cfg.adminPin === '1234',
+      isDefaultPin: authManager.verifyPin('1234'),
       paperRemaining,
       paperLowThreshold,
       paperLow: paperRemaining <= paperLowThreshold,
@@ -107,6 +125,11 @@ function createApp(options = {}) {
       diskWarnMB,
       diskLow: freeDiskMB !== null && freeDiskMB <= diskWarnMB,
       sessionsMB: disk.totalMB,
+      lowRamMode: cfg.lowRamMode !== false,
+      totalRamMB: Math.round(os.totalmem() / 1048576),
+      rssMB: Math.round(process.memoryUsage().rss / 1048576),
+      ffmpegAvailable: Boolean(ffmpegInfo && ffmpegInfo.available),
+      appVersion: '8.0',
       platform: process.platform,
       nodeVersion: process.versions.node
     };
@@ -126,7 +149,18 @@ function createApp(options = {}) {
     };
   };
   const syncState = () => wsHub && wsHub.broadcast('STATE_SYNC', getPublicStatePayload());
-  const syncDash = () => wsHub && wsHub.broadcast('DASHBOARD_UPDATED', getDashboardPayload(), { role: 'admin' });
+  const syncDash = () => {
+    if (!wsHub) return;
+    const dash = getDashboardPayload();
+    if (dash.settings) {
+      const safeSettings = { ...dash.settings };
+      delete safeSettings.pairingCode;
+      delete safeSettings.wifiPassword;
+      delete safeSettings.promptPayId;
+      dash.settings = safeSettings;
+    }
+    wsHub.broadcast('DASHBOARD_UPDATED', dash, { role: 'admin' });
+  };
   const listFrames = (activeOnly) => { if (storage.getFrames().length === 0) storage.seedStarterFrames(); return storage.getFrames({ activeOnly }); };
 
   const deductPaper = (copies) => {
@@ -164,18 +198,48 @@ function createApp(options = {}) {
   const latest = storage.getLatestSession();
   if (latest) stateMachine.setLastCompletedSession(latest);
 
+  const tmpUploadDir = path.join(configManager.get().dataDir, 'tmp');
+  fs.mkdirSync(tmpUploadDir, { recursive: true });
+  try {
+    for (const ent of fs.readdirSync(tmpUploadDir)) {
+      try { fs.rmSync(path.join(tmpUploadDir, ent), { recursive: true, force: true }); } catch (_) {}
+    }
+  } catch (_) {}
+
+  const autoPruneTimer = setInterval(() => {
+    try {
+      const days = Number(configManager.get().autoPruneDays) || 0;
+      if (days > 0) storage.cleanupSessions(days);
+    } catch (_) {}
+  }, 3600_000);
+  if (typeof autoPruneTimer.unref === 'function') autoPruneTimer.unref();
+
   const app = express();
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
-  const uploadPhotos = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 160 } });
+  const diskPhotoStorage = multer.diskStorage({
+    destination: (req, file, cb) => {
+      try { fs.mkdirSync(tmpUploadDir, { recursive: true }); } catch (_) {}
+      cb(null, tmpUploadDir);
+    },
+    filename: (req, file, cb) => cb(null, `up-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`)
+  });
+  const uploadPhotos = multer({ storage: diskPhotoStorage, limits: { fileSize: 12 * 1024 * 1024, files: 162 } });
   const uploadFrame = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
   server = http.createServer(app);
-  wsHub = createWsHub({ server, getPublicStatePayload });
+  wsHub = createWsHub({ server, getPublicStatePayload, isValidAdminToken: authManager.isValidToken });
 
   const ctx = {
     publicDir, authManager, configManager, storage, stateMachine, printer, compositor, wsHub,
     uploadPhotos, uploadFrame, multerWrap, safePath, isSafeSeg, fail, sendErr, detectExt, buildWifiQr,
     defaultPriceForCopies, parseUnlockInput, allowedPaymentMethods: ALLOWED_PAYMENT_METHODS,
+    applyCompositorMemoryProfile,
     getNet, getSettingsPayload, getAdminSettingsPayload, getHealthPayload, getPublicStatePayload, getDashboardPayload,
     listFrames, executePrint, recordSessionPrint, syncState, syncDash
   };
@@ -195,6 +259,7 @@ function createApp(options = {}) {
       return getNet();
     },
     async close() {
+      clearInterval(autoPruneTimer);
       stateMachine.dispose();
       if (typeof compositor.dispose === 'function') await compositor.dispose();
       await wsHub.close();
@@ -204,6 +269,12 @@ function createApp(options = {}) {
 }
 
 if (require.main === module) {
+  process.on('uncaughtException', (err) => {
+    console.error('[FATAL] uncaughtException:', err?.stack || err);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[ERROR] unhandledRejection:', reason);
+  });
   const inst = createApp();
   const pidPath = path.join(inst.configManager.get().dataDir, 'server.pid');
   const removePid = () => { try { if (fs.existsSync(pidPath)) fs.unlinkSync(pidPath); } catch (_) {} };

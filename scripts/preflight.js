@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
-const { loadConfig } = require('../src/config');
+const { loadConfig, isHashedPin } = require('../src/config');
 const { listPrinters } = require('../src/printer');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -172,11 +172,32 @@ async function runPreflight({ quick = false } = {}) {
     push('disk', low ? 'WARN' : 'OK', 'Disk Free Space', `${freeMB} MB free (warn <= ${cfg.diskWarnMB || 500} MB)`, low ? 'Clean old session photos in Admin -> Settings -> Storage' : '');
   }
 
-  // 9. Security PIN warning
-  if (cfg.adminPin === '1234') {
+  // 9. Memory profile (4 GB mini-PC advisory)
+  const totalRamMB = Math.round(os.totalmem() / 1048576);
+  const lowRamSys = totalRamMB <= 4608;
+  push(
+    'ram',
+    lowRamSys && cfg.lowRamMode === false ? 'WARN' : 'OK',
+    'System RAM Profile',
+    `${(totalRamMB / 1024).toFixed(1)} GB RAM (lowRamMode=${cfg.lowRamMode !== false ? 'ON' : 'OFF'})`,
+    lowRamSys && cfg.lowRamMode === false ? 'Enable lowRamMode in Admin -> Settings for 4 GB RAM PCs' : ''
+  );
+
+  // 10. Optional ffmpeg (for H.264 MP4 Live Video)
+  const ffmpegCmd = commandExists('ffmpeg');
+  push(
+    'ffmpeg',
+    ffmpegCmd ? 'OK' : 'INFO',
+    'FFmpeg (Live MP4 Video)',
+    ffmpegCmd ? `Found: ${ffmpegCmd}` : 'Not installed (optional — Live GIF works without ffmpeg; install ffmpeg for MP4)',
+    ffmpegCmd ? '' : (process.platform === 'win32' ? 'winget install Gyan.FFmpeg (optional)' : 'sudo apt install -y ffmpeg (optional)')
+  );
+
+  // 11. Security PIN warning
+  if (!isHashedPin(cfg.adminPin) && cfg.adminPin === '1234') {
     push('pin', 'WARN', 'Default Admin PIN', 'Still using default PIN "1234"', 'Change Admin PIN in /admin -> Settings -> PIN');
   } else {
-    push('pin', 'OK', 'Admin PIN', 'Custom PIN configured');
+    push('pin', 'OK', 'Admin PIN', isHashedPin(cfg.adminPin) ? 'Custom hashed PIN configured' : 'Custom PIN configured');
   }
 
   const hasMissing = checks.some((c) => c.status === 'MISSING');

@@ -85,7 +85,7 @@
     <section class="stage" id="stage-studio">
       <div class="center-wrap">
         <header class="top-bar studio-top-bar">
-          <div class="studio-title-wrap"><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub hidden" id="studio-hint"></span></div>
+          <div class="studio-title-wrap"><h2 class="bar-title" data-i18n="studioTitle">เลือกกรอบ • แต่งภาพ</h2><span class="bar-sub" id="studio-hint"></span></div>
           <nav class="studio-stepper" id="studio-stepper" aria-label="Studio Steps"></nav>
           <div class="studio-top-pills">
             <span class="pill studio-timer-pill" id="studio-timer-pill">เหลือเวลา 60 วิ</span>
@@ -106,6 +106,7 @@
                 <div class="slot-bar-head">
                   <h3 class="ctrl-label" data-i18n="shotsGridTitle">ภาพที่ถ่ายได้ (แตะเพื่อใส่ในช่องที่เลือก)</h3>
                   <div class="slot-quick-actions">
+                    <button type="button" class="btn btn-sm hidden" id="btn-retake-shot" data-i18n="retakeShotBtn">ถ่ายช็อตนี้ใหม่</button>
                     <button type="button" class="btn btn-sm" id="btn-auto-fill" data-i18n="autoFillBtn">ใส่รูปอัตโนมัติ</button>
                     <button type="button" class="btn btn-sm" id="btn-clear-slots" data-i18n="clearSlotsBtn">ล้างช่อง</button>
                   </div>
@@ -134,6 +135,31 @@
                 <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-confirm-complete" data-i18n="confirmPrint">ยืนยันและพิมพ์ภาพ</button>
               </div>
             </div>
+            <div class="studio-step-panel hidden" id="stickers-section">
+              <div class="studio-block">
+                <div class="slot-bar-head">
+                  <h3 class="ctrl-label" data-i18n="stickersLabel">สติ๊กเกอร์น่ารัก</h3>
+                  <div class="slot-quick-actions">
+                    <button type="button" class="btn btn-sm hidden" id="btn-sticker-smaller" aria-label="Shrink sticker">A-</button>
+                    <button type="button" class="btn btn-sm hidden" id="btn-sticker-larger" aria-label="Enlarge sticker">A+</button>
+                    <button type="button" class="btn btn-sm hidden" id="btn-sticker-del" data-i18n="deleteStickerBtn">ลบชิ้นที่เลือก</button>
+                    <button type="button" class="btn btn-sm" id="btn-stickers-clear" data-i18n="clearStickersBtn">ล้างสติ๊กเกอร์</button>
+                  </div>
+                </div>
+                <div class="sticker-palette" id="sticker-palette"></div>
+              </div>
+              <div class="studio-block">
+                <label class="ctrl-label" for="studio-caption-inp" data-i18n="captionLabel">ข้อความใต้/บนภาพ (ไม่บังคับ)</label>
+                <div class="caption-row">
+                  <input type="text" id="studio-caption-inp" class="studio-caption-inp" maxlength="32" data-i18n-placeholder="captionPlaceholder" placeholder="เช่น บ้านกรอบ ♥ 2026">
+                  <div class="caption-colors" id="caption-colors"></div>
+                </div>
+              </div>
+              <div class="studio-actions studio-actions-row">
+                <button type="button" class="btn" id="btn-stickers-back" data-i18n="backToDecorateBtn">← กลับไปเลือกกรอบ</button>
+                <button type="button" class="btn btn-primary btn-xl pulse-cta" id="btn-confirm-stickers" data-i18n="confirmPrint">ยืนยันและพิมพ์ภาพ</button>
+              </div>
+            </div>
             <p class="err-msg hidden" id="studio-error"></p>
           </div>
         </div>
@@ -152,7 +178,7 @@
               <button type="button" class="btn btn-primary" id="tab-photo" data-i18n="tabPhoto">ภาพพิมพ์ A6</button>
               <button type="button" class="btn" id="tab-gif" data-i18n="tabGif">ภาพเคลื่อนไหว Live GIF</button>
             </div>
-            <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"></div>
+            <div class="result-view-box"><img id="result-photo" alt="A6"><img id="result-gif" class="hidden" alt="GIF"><video id="result-mp4" class="hidden" autoplay loop muted playsinline></video></div>
           </div>
           <div class="result-side-pane">
             <div class="qr-box vf-frame">

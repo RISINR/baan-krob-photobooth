@@ -13,11 +13,17 @@ function normalizePayload(method, args = []) {
   if (method === 'validateFramePng') {
     return [toBuffer(args[0]), args[1]];
   }
-  if (method === 'generateFramedLiveGif') {
+  if (method === 'compositeA6') {
+    const opts = { ...(args[0] || {}) };
+    if (opts.overlayBuffer) opts.overlayBuffer = toBuffer(opts.overlayBuffer);
+    return [opts];
+  }
+  if (method === 'generateFramedLiveGif' || method === 'encodeFramedLiveMp4') {
     const opts = { ...(args[0] || {}) };
     if (Array.isArray(opts.shotClips)) {
       opts.shotClips = opts.shotClips.map((shot) => (Array.isArray(shot) ? shot.map(toBuffer) : []));
     }
+    if (opts.overlayBuffer) opts.overlayBuffer = toBuffer(opts.overlayBuffer);
     return [opts];
   }
   return args;

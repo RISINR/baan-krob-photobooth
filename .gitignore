@@ -1,5 +1,7 @@
 node_modules/
 data/sessions/
+data/tmp/
+data/kiosk-profile/
 data/db.json
 data/db.corrupt.*.json
 data/admin-tokens.json
