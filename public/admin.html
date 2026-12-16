@@ -41,6 +41,13 @@
         <div id="sm-raw-label" class="sm-raw-label">ภาพต้นฉบับ</div>
         <div id="sm-raw-links" class="sm-raw-links"></div>
       </div>
+      <div id="sm-qr-box" class="sm-qr-box hidden">
+        <img id="sm-qr-img" alt="Customer Download QR" />
+        <div class="sm-qr-meta">
+          <strong>QR โหลดภาพลงมือถือ (โชว์ให้ลูกค้าสแกนซ้ำได้)</strong>
+          <span id="sm-qr-url" class="muted sm"></span>
+        </div>
+      </div>
       <div class="sm-foot">
         <a id="sm-dl-photo" class="btn" href="#" download>ดาวน์โหลด A6</a>
         <a id="sm-dl-gif" class="btn" href="#" download>ดาวน์โหลด GIF</a>
@@ -432,6 +439,7 @@
                   <div id="frame-meta-pill" class="muted sm tnum center mt-xs"></div>
                 </div>
                 <button type="submit" id="frame-upload-btn" class="btn btn-primary btn-full">อัปโหลดกรอบรูป</button>
+                <button type="button" id="dl-layout-guide-btn" class="btn btn-sm btn-full">ดาวน์โหลดไกด์ช่องภาพ (1240×1748 PNG)</button>
               </form>
             </div>
             <div class="panel">
@@ -482,7 +490,18 @@
             <div class="panel stat-box"><span class="muted sm">จำนวนพิมพ์วันนี้</span><strong id="st-today-p">0</strong><span id="st-total-p" class="muted sm">สะสมทั้งหมด 0 ใบ</span></div>
           </div>
           <div class="panel">
-            <h2>ภาพถ่ายล่าสุด</h2>
+            <div class="p-head">
+              <h2>ภาพถ่ายล่าสุด</h2>
+              <div class="row-gap">
+                <input id="gallery-search" class="inp inp-compact" type="search" placeholder="ค้นหา ID / ชื่อกรอบ..." aria-label="ค้นหารอบถ่าย" />
+                <select id="gallery-pay-filter" class="inp inp-compact" aria-label="กรองตามวิธีชำระเงิน">
+                  <option value="">ทุกช่องทาง</option>
+                  <option value="cash">เงินสด</option>
+                  <option value="transfer">โอน QR</option>
+                  <option value="free">ฟรี / โปรฯ</option>
+                </select>
+              </div>
+            </div>
             <div id="gallery-grid" class="gallery-grid"></div>
             <div id="gallery-footer" class="gallery-footer hidden">
               <button type="button" id="gallery-load-more" class="btn">โหลดเพิ่ม</button>
@@ -662,9 +681,14 @@
                 <button type="button" class="btn btn-sm" data-clean-days="30">เก่ากว่า 30 วัน</button>
                 <button type="button" class="btn btn-sm btn-danger" data-clean-days="0">ล้างรูปทั้งหมด</button>
               </div>
-              <div class="mt-sm">
-                <label class="lbl" for="s-autoPruneDays">ลบรูปเก่าอัตโนมัติ (วัน — 0 = ปิด, เก็บบัญชีขายไว้ครบ)</label>
-                <input id="s-autoPruneDays" class="inp tnum" type="number" min="0" max="365" value="0" />
+              <div class="mt-sm row-gap">
+                <div style="flex:1">
+                  <label class="lbl" for="s-autoPruneDays">ลบรูปเก่าอัตโนมัติ (วัน — 0 = ปิด, เก็บบัญชีขายไว้ครบ)</label>
+                  <input id="s-autoPruneDays" class="inp tnum" type="number" min="0" max="365" value="0" />
+                </div>
+                <div style="display:flex;align-items:flex-end">
+                  <button type="button" id="backup-download-btn" class="btn">สำรองข้อมูลตอนนี้ (ZIP)</button>
+                </div>
               </div>
             </div>
           </div>
@@ -682,14 +706,23 @@
                 <label class="toggle-row"><span>สร้างวิดีโอ Live MP4 (<span id="ffmpeg-status-pill">เช็ค ffmpeg...</span>)</span><input id="s-featureMp4Video" type="checkbox" checked /></label>
                 <label class="toggle-row"><span>ตัวสร้างกรอบรูปในเบราว์เซอร์ (Frame Builder)</span><input id="s-featureFrameBuilder" type="checkbox" checked /></label>
                 <label class="toggle-row"><span>เปิดแสดง PromptPay QR ยอดตรงที่หน้า POS</span><input id="s-featurePromptPayQr" type="checkbox" /></label>
+                <label class="toggle-row"><span>ปุ่มต่อเวลา +30 วิ หน้าจอรับภาพ</span><input id="s-featureResultExtend" type="checkbox" checked /></label>
               </div>
-              <div class="grid-2 mt-sm">
+              <div class="grid-3 mt-sm">
                 <div>
-                  <label class="lbl" for="s-promptPayId">รหัส PromptPay ร้าน (เบอร์ 10 หลัก หรือเลขบัตร/ผู้เสียภาษี 13 หลัก)</label>
+                  <label class="lbl" for="s-promptPayId">รหัส PromptPay ร้าน</label>
                   <div class="row-gap">
-                    <input id="s-promptPayId" class="inp tnum" type="text" placeholder="เช่น 0812345678" maxlength="32" />
+                    <input id="s-promptPayId" class="inp tnum" type="text" placeholder="0812345678" maxlength="32" />
                     <button type="button" id="pp-test-btn" class="btn btn-sm">ทดสอบ QR</button>
                   </div>
+                </div>
+                <div>
+                  <label class="lbl" for="s-socialHandle">IG / LINE / TikTok ร้าน (โชว์หน้าโหลดรูป)</label>
+                  <input id="s-socialHandle" class="inp" type="text" placeholder="เช่น IG: @baankrob.studio" maxlength="80" />
+                </div>
+                <div>
+                  <label class="lbl" for="s-socialHashtag">แฮชแท็กแชร์รูป (คัดลอก 1 แตะ)</label>
+                  <input id="s-socialHashtag" class="inp" type="text" placeholder="เช่น #BaanKrobPhotoBooth" maxlength="80" />
                 </div>
               </div>
             </div>

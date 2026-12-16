@@ -13,6 +13,8 @@ const { createCompositorPool } = require('./compositorPool');
 const { createAuthManager } = require('./authManager');
 const { createWsHub } = require('./wsHub');
 const { detectFfmpeg, getCachedFfmpeg } = require('./videoEncoder');
+const { createRotatingSnapshot, buildBackupZip } = require('./backup');
+const { buildZipBuffer } = require('./zipBuilder');
 const { mountKioskRoutes } = require('./routes/kiosk');
 const { mountAdminRoutes } = require('./routes/admin');
 const defaultPrinter = require('./printer');
@@ -129,7 +131,7 @@ function createApp(options = {}) {
       totalRamMB: Math.round(os.totalmem() / 1048576),
       rssMB: Math.round(process.memoryUsage().rss / 1048576),
       ffmpegAvailable: Boolean(ffmpegInfo && ffmpegInfo.available),
-      appVersion: '8.0',
+      appVersion: '8.5',
       platform: process.platform,
       nodeVersion: process.versions.node
     };
@@ -214,6 +216,20 @@ function createApp(options = {}) {
   }, 3600_000);
   if (typeof autoPruneTimer.unref === 'function') autoPruneTimer.unref();
 
+  if (!options.disableAutoBackup) {
+    try {
+      createRotatingSnapshot({ dataDir: configManager.get().dataDir, configPath: configManager.get().configPath, maxSnapshots: 7 });
+    } catch (_) {}
+  }
+  const autoBackupTimer = setInterval(() => {
+    try {
+      if (!options.disableAutoBackup) {
+        createRotatingSnapshot({ dataDir: configManager.get().dataDir, configPath: configManager.get().configPath, maxSnapshots: 7 });
+      }
+    } catch (_) {}
+  }, 86400_000);
+  if (typeof autoBackupTimer.unref === 'function') autoBackupTimer.unref();
+
   const app = express();
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -239,7 +255,7 @@ function createApp(options = {}) {
     publicDir, authManager, configManager, storage, stateMachine, printer, compositor, wsHub,
     uploadPhotos, uploadFrame, multerWrap, safePath, isSafeSeg, fail, sendErr, detectExt, buildWifiQr,
     defaultPriceForCopies, parseUnlockInput, allowedPaymentMethods: ALLOWED_PAYMENT_METHODS,
-    applyCompositorMemoryProfile,
+    applyCompositorMemoryProfile, buildZipBuffer, buildBackupZip,
     getNet, getSettingsPayload, getAdminSettingsPayload, getHealthPayload, getPublicStatePayload, getDashboardPayload,
     listFrames, executePrint, recordSessionPrint, syncState, syncDash
   };
@@ -260,6 +276,7 @@ function createApp(options = {}) {
     },
     async close() {
       clearInterval(autoPruneTimer);
+      clearInterval(autoBackupTimer);
       stateMachine.dispose();
       if (typeof compositor.dispose === 'function') await compositor.dispose();
       await wsHub.close();

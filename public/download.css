@@ -221,6 +221,18 @@ body {
   gap: 8px;
   justify-content: center;
 }
+.dl-social-handle {
+  margin: 0 0 6px;
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--ink);
+}
+.dl-social-tag {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  color: var(--accent);
+}
 
 .dl-full {
   width: 100%;

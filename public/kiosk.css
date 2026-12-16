@@ -1231,13 +1231,22 @@ html, body {
 }
 
 .filter-swatch {
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1.5px solid var(--border);
   flex-shrink: 0;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   forced-color-adjust: none;
   background: linear-gradient(135deg, #fde68a 0%, #fca5a5 55%, #93c5fd 100%);
+}
+.filter-swatch-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .filter-swatch[data-filter="soft-glow"] { background: linear-gradient(135deg, #fff1f2 0%, #fbcfe8 55%, #fde68a 100%); }

@@ -20,7 +20,7 @@
       standbyHeadline: '', defaultLang: 'th', animationsEnabled: true, countdownSeconds: 3, shotDelayMs: 750,
       cameraQuality: 'hd', cameraDeviceId: '', cameraMirror: true, soundEnabled: true, flashEnabled: true, allowRetake: true,
       defaultFilter: 'natural', filterBrightness: 1.03, filterContrast: 1.0, filterSaturation: 1.06, gifEnabled: true, stampDate: true,
-      lowRamMode: true, featureSingleRetake: true, featureStudioStickers: true, featureMp4Video: true,
+      lowRamMode: true, featureSingleRetake: true, featureStudioStickers: true, featureMp4Video: true, featureResultExtend: true,
       price1Copy: 100, price2Copies: 150, priceDigital: 60,
       boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60
     }
@@ -700,6 +700,8 @@
     const hasGif = Boolean(st.lastSession && st.lastSession.gifUrl);
     $('tab-gif').classList.toggle('hidden', !(hasGif || hasMp4));
     $('tab-gif').textContent = I18n.t(hasMp4 ? 'tabLiveVideo' : 'tabGif');
+    const extBtn = $('btn-extend-result');
+    if (extBtn) extBtn.classList.toggle('hidden', st.cfg.featureResultExtend === false);
     $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary');
     $('result-photo').classList.remove('hidden');
     $('result-gif').classList.add('hidden');
@@ -1204,6 +1206,19 @@
     $('result-gif').classList.toggle('hidden', useMp4);
     if ($('result-mp4')) $('result-mp4').classList.toggle('hidden', !useMp4);
   };
+  $('btn-extend-result')?.addEventListener('click', async () => {
+    const id = (st.lastSession && st.lastSession.id) || (st.session && st.session.id);
+    if (!id) return;
+    if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('btn-extend-result'), { glyphs: ['✦', '+'], count: 6 }); }
+    try {
+      const r = await fetch('/api/sessions/' + encodeURIComponent(id) + '/extend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seconds: 30 }) });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data.ok && typeof data.remainingSeconds === 'number') {
+        st.autoSec = data.remainingSeconds;
+        $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
+      }
+    } catch (_e) {}
+  });
   $('btn-finish').onclick = async () => {
     if (Sfx) { Sfx.unlock(); Sfx.playStepBack(); }
     const id = (st.lastSession && st.lastSession.id) || (st.session && st.session.id);

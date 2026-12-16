@@ -14,7 +14,8 @@ const DEFAULT_CONFIG = {
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
   lowRamMode: true,
   featureSingleRetake: true, featureStudioStickers: true, featureMp4Video: true,
-  featureFrameBuilder: true, featurePromptPayQr: false, promptPayId: '',
+  featureFrameBuilder: true, featurePromptPayQr: false, featureResultExtend: true, promptPayId: '',
+  socialHandle: '', socialHashtag: '',
   autoPruneDays: 0,
   boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
@@ -43,7 +44,7 @@ const genPairCode = () => crypto.randomBytes(3).toString('hex').toUpperCase();
 const BOOL_KEYS = [
   'animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake',
   'gifEnabled', 'stampDate', 'lowRamMode', 'featureSingleRetake', 'featureStudioStickers',
-  'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr'
+  'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr', 'featureResultExtend'
 ];
 const ENV_MAP = {
   PORT: ['port', 'num'], HOST_IP: ['hostIp', 'trim'], ADMIN_PIN: ['adminPin', 'str'],
@@ -173,6 +174,7 @@ function createConfigManager(options = {}) {
       }
       for (const k of BOOL_KEYS) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
       for (const k of ['printerName', 'hostIp', 'standbyHeadline', 'wifiSsid', 'wifiPassword', 'cameraDeviceId']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim();
+      for (const k of ['socialHandle', 'socialHashtag']) if (patch[k] !== undefined) next[k] = String(patch[k]).trim().slice(0, 80);
       if (patch.promptPayId !== undefined) next.promptPayId = String(patch.promptPayId).replace(/[^\d-\s]/g, '').trim().slice(0, 32);
       if (patch.boothRulesText !== undefined) next.boothRulesText = String(patch.boothRulesText).trim().slice(0, 800);
       for (const k of ['shopName', 'eventName', 'boothName']) if (patch[k] !== undefined && String(patch[k]).trim()) next[k] = String(patch[k]).trim();

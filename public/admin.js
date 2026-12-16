@@ -24,9 +24,9 @@
     'dual-strip': [0, 1, 2, 3].flatMap((i) => [{ x: 40, y: 96 + i * 368, w: 540, h: 344 }, { x: 660, y: 96 + i * 368, w: 540, h: 344 }]),
     '6-grid': [{ x: 60, y: 172, w: 542, h: 432 }, { x: 638, y: 172, w: 542, h: 432 }, { x: 60, y: 634, w: 542, h: 432 }, { x: 638, y: 634, w: 542, h: 432 }, { x: 60, y: 1096, w: 542, h: 432 }, { x: 638, y: 1096, w: 542, h: 432 }]
   };
-  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'cameraDeviceId', 'defaultFilter', 'boothRulesText', 'promptPayId'];
+  const CFG_TEXT = ['shopName', 'eventName', 'standbyHeadline', 'boothName', 'hostIp', 'wifiSsid', 'wifiPassword', 'theme', 'defaultLang', 'captureMode', 'cameraQuality', 'cameraDeviceId', 'defaultFilter', 'boothRulesText', 'promptPayId', 'socialHandle', 'socialHashtag'];
   const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'rulesTimeoutSeconds', 'captureReadySeconds', 'studioPickSeconds', 'studioDecorateSeconds', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation', 'autoPruneDays'];
-  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate', 'lowRamMode', 'featureSingleRetake', 'featureStudioStickers', 'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr'];
+  const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate', 'lowRamMode', 'featureSingleRetake', 'featureStudioStickers', 'featureMp4Video', 'featureFrameBuilder', 'featurePromptPayQr', 'featureResultExtend'];
 
   const safeSessionGet = (k) => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } };
   const safeSessionSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch {} };
@@ -462,14 +462,17 @@
 
   function renderFrames() {
     $('frames-count').textContent = `${S.frames.length} กรอบ`;
-    $('frames-list').innerHTML = S.frames.length ? S.frames.map((f) => {
+    $('frames-list').innerHTML = S.frames.length ? S.frames.map((f, idx) => {
       const active = f.active !== false, url = f.url || `/media/frames/${encodeURIComponent(f.filename)}`;
       return `<div class="list-card" style="opacity:${active ? 1 : 0.6}">
         <div class="frame-thumb checkerboard"><img src="${esc(url)}" alt="${esc(f.name)}" loading="lazy" /></div>
         <div class="list-info"><div class="list-title">${esc(f.name)}</div>
           <div class="muted sm">${esc(LAYOUTS[f.layout] || f.layout)}${f.isStarter ? ' • กรอบเริ่มต้น' : ''}</div>
-          <div class="row-gap mt-sm">
+          <div class="row-gap mt-sm" style="flex-wrap:wrap">
             <button type="button" class="btn btn-sm ${active ? 'p-ok' : ''}" data-act="toggle-frame" data-id="${esc(f.id)}" data-next="${!active}">${active ? 'เปิดใช้งานอยู่' : 'ปิดใช้งาน'}</button>
+            <button type="button" class="btn btn-sm" data-act="move-frame" data-dir="-1" data-id="${esc(f.id)}" ${idx === 0 ? 'disabled' : ''} title="เลื่อนขึ้น">↑</button>
+            <button type="button" class="btn btn-sm" data-act="move-frame" data-dir="1" data-id="${esc(f.id)}" ${idx === S.frames.length - 1 ? 'disabled' : ''} title="เลื่อนลง">↓</button>
+            <button type="button" class="btn btn-sm" data-act="rename-frame" data-id="${esc(f.id)}" data-name="${esc(f.name)}">แก้ชื่อ</button>
             <button type="button" class="btn btn-sm btn-danger" data-act="del-frame" data-id="${esc(f.id)}" data-name="${esc(f.name)}">ลบ</button>
           </div>
         </div></div>`;
@@ -692,10 +695,15 @@
     if (!S.token || S.sessionsLoading) return;
     const offset = append ? S.sessions.length : 0;
     const limit = append ? GALLERY_PAGE_SIZE : Math.min(100, Math.max(GALLERY_PAGE_SIZE, S.sessions.length));
+    const q = ($('gallery-search')?.value || '').trim();
+    const pay = $('gallery-pay-filter')?.value || '';
+    const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (q) qs.set('q', q);
+    if (pay) qs.set('pay', pay);
     S.sessionsLoading = true;
     renderGallery();
     try {
-      const r = await api(`/api/admin/sessions?limit=${limit}&offset=${offset}`);
+      const r = await api(`/api/admin/sessions?${qs.toString()}`);
       S.sessionsPaginated = true;
       const incoming = Array.isArray(r.sessions) ? r.sessions : [];
       if (append) {
@@ -1164,6 +1172,53 @@
       } catch (e) { toast(e.message, 'err'); }
     });
     $('gallery-load-more').addEventListener('click', () => loadSessions({ append: true }).catch((e) => toast(e.message, 'err')));
+    let galSearchTimer = null;
+    $('gallery-search')?.addEventListener('input', () => {
+      clearTimeout(galSearchTimer);
+      galSearchTimer = setTimeout(() => loadSessions({ append: false }).catch(() => {}), 200);
+    });
+    $('gallery-pay-filter')?.addEventListener('change', () => loadSessions({ append: false }).catch(() => {}));
+    $('backup-download-btn')?.addEventListener('click', async () => {
+      if (!S.token) return;
+      try {
+        const res = await fetch('/api/admin/backup/download', { headers: { Authorization: `Bearer ${S.token}` } });
+        if (!res.ok) throw new Error('ดาวน์โหลดไฟล์สำรองไม่สำเร็จ');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `baan-krob-backup-${new Date().toISOString().slice(0, 10)}.zip`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('ดาวน์โหลดไฟล์สำรองข้อมูลแล้ว', 'ok');
+      } catch (e) { toast(e.message, 'err'); }
+    });
+    $('dl-layout-guide-btn')?.addEventListener('click', () => {
+      const layoutEl = document.querySelector('input[name="layout"]:checked') || document.querySelector('[name="layout"]');
+      const layoutId = layoutEl ? layoutEl.value : '4-grid';
+      const cv = document.createElement('canvas'); cv.width = 1240; cv.height = 1748;
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = 'rgba(245, 243, 239, 0.9)'; ctx.fillRect(0, 0, 1240, 1748);
+      const slots = LAYOUT_SLOTS[layoutId] || LAYOUT_SLOTS['4-grid'];
+      ctx.save(); ctx.globalCompositeOperation = 'destination-out';
+      slots.forEach((sl) => { ctx.fillStyle = '#000'; ctx.fillRect(sl.x, sl.y, sl.w, sl.h); });
+      ctx.restore();
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 4;
+      slots.forEach((sl, i) => {
+        ctx.strokeRect(sl.x, sl.y, sl.w, sl.h);
+        ctx.fillStyle = '#2563eb'; ctx.font = 'bold 28px sans-serif';
+        ctx.fillText(`SLOT #${i + 1} (${sl.w}x${sl.h})`, sl.x + 16, sl.y + 42);
+      });
+      if (layoutId === 'dual-strip') {
+        ctx.strokeStyle = '#dc2626'; ctx.setLineDash([12, 8]);
+        ctx.beginPath(); ctx.moveTo(620, 0); ctx.lineTo(620, 1748); ctx.stroke();
+      }
+      cv.toBlob((blob) => {
+        cv.width = 0; cv.height = 0;
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `template-guide-${layoutId}-1240x1748.png`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, 'image/png');
+    });
     $('mode-mock').addEventListener('click', () => saveSettings({ printMode: 'mock' }, 'เปลี่ยนเป็นโหมดทดสอบ (Dry-Run)'));
     $('mode-live').addEventListener('click', () => saveSettings({ printMode: 'live' }, 'เปลี่ยนเป็นโหมดพิมพ์จริง (Live)'));
     $('save-printer-btn').addEventListener('click', () => saveSettings({ printerName: $('printer-select').value }, 'บันทึกเครื่องพิมพ์แล้ว'));
@@ -1234,6 +1289,21 @@
     $('frames-list').addEventListener('click', async (ev) => {
       const b = ev.target.closest('[data-act]'); if (!b) return;
       if (b.dataset.act === 'toggle-frame') { try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.next === 'true' }) }); await refreshFrames(); } catch (e) { toast(e.message, 'err'); } }
+      else if (b.dataset.act === 'move-frame') {
+        const ids = S.frames.map((f) => f.id);
+        const i = ids.indexOf(b.dataset.id), dir = Number(b.dataset.dir);
+        const target = i + dir;
+        if (i >= 0 && target >= 0 && target < ids.length) {
+          [ids[i], ids[target]] = [ids[target], ids[i]];
+          try { await api('/api/admin/frames/reorder', { method: 'POST', body: JSON.stringify({ ids }) }); await refreshFrames(); } catch (e) { toast(e.message, 'err'); }
+        }
+      }
+      else if (b.dataset.act === 'rename-frame') {
+        const nextName = window.prompt('ระบุชื่อกรอบรูปใหม่:', b.dataset.name || '');
+        if (nextName && nextName.trim() && nextName.trim() !== b.dataset.name) {
+          try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'PATCH', body: JSON.stringify({ name: nextName.trim() }) }); await refreshFrames(); toast('เปลี่ยนชื่อกรอบแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+        }
+      }
       else if (b.dataset.act === 'del-frame') confirmAction('ลบกรอบรูป', `ต้องการลบ "${b.dataset.name}" ใช่หรือไม่?`, async () => { try { await api(`/api/admin/frames/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' }); await refreshFrames(); toast('ลบกรอบรูปแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); } });
     });
     $('gallery-grid').addEventListener('click', (ev) => {
@@ -1245,6 +1315,16 @@
       $('sm-photo').src = s.photoUrl || ''; $('sm-dl-photo').href = `/api/sessions/${encodeURIComponent(s.id)}/download/photo`;
       $('sm-gif-fig').classList.toggle('hidden', !s.gifUrl); $('sm-dl-gif').classList.toggle('hidden', !s.gifUrl);
       if (s.gifUrl) { $('sm-gif').src = s.gifUrl; $('sm-dl-gif').href = `/api/sessions/${encodeURIComponent(s.id)}/download/gif`; }
+      const qrBox = $('sm-qr-box');
+      if (qrBox) {
+        qrBox.classList.add('hidden');
+        fetch(`/api/sessions/${encodeURIComponent(s.id)}/public`).then((r) => r.json()).then((pub) => {
+          if (S.modalSid !== s.id || !pub?.qrDataUrl) return;
+          $('sm-qr-img').src = pub.qrDataUrl;
+          if ($('sm-qr-url')) $('sm-qr-url').textContent = pub.downloadUrl || '';
+          qrBox.classList.remove('hidden');
+        }).catch(() => {});
+      }
       const hasRaw = (Array.isArray(s.rawUrls) && s.rawUrls.length > 0) || (Array.isArray(s.rawFilenames) && s.rawFilenames.length > 0);
       $('sm-raw-section').classList.toggle('hidden', !hasRaw);
       const rawLinks = $('sm-raw-links');

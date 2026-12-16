@@ -122,6 +122,24 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
       state = STATES.STANDBY;
       return getSnapshot();
     },
+    extendResult(sessionId, addSeconds = 30, maxSeconds = 180) {
+      if (state !== STATES.RESULT) throw stateErr(`ไม่สามารถต่อเวลาได้ในสถานะ ${state}`, 409);
+      if (sessionId && lastCompletedSession && lastCompletedSession.id !== sessionId) throw stateErr('รหัสรอบถ่ายไม่ตรงกับรอบล่าสุด', 403);
+      const add = Math.max(5, Math.min(60, Math.round(Number(addSeconds) || 30)));
+      const cap = Math.max(30, Math.round(Number(maxSeconds) || 180));
+      const nextRemaining = Math.min(cap, remainingSeconds() + add);
+      if (autoLockTimer) clearTimeout(autoLockTimer);
+      autoLockEndsAt = Date.now() + nextRemaining * 1000;
+      autoLockTimer = setTimeout(() => {
+        autoLockTimer = autoLockEndsAt = null;
+        if (state === STATES.RESULT) {
+          state = STATES.STANDBY;
+          if (typeof onAutoLock === 'function') try { onAutoLock(getSnapshot()); } catch (_) {}
+        }
+      }, nextRemaining * 1000);
+      if (typeof autoLockTimer.unref === 'function') autoLockTimer.unref();
+      return { state, remainingSeconds: remainingSeconds(), session: lastCompletedSession ? { ...lastCompletedSession } : null };
+    },
     forceReset() {
       clearTimers();
       state = STATES.STANDBY;

@@ -174,6 +174,30 @@
         gifCard.classList.add('hidden');
       }
       renderRawLinks(s);
+      if ($('dl-zip-btn')) {
+        $('dl-zip-btn').href = '/api/sessions/' + id + '/download/zip';
+        $('dl-zip-btn').onclick = () => {
+          if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('dl-zip-btn'), { glyphs: ['★', '♥', '✦'], count: 9 }); }
+        };
+      }
+      const socialCard = $('dl-social-card');
+      const handle = String(s.socialHandle || '').trim();
+      const hashtag = String(s.socialHashtag || '').trim();
+      if (socialCard && (handle || hashtag)) {
+        const hEl = $('dl-social-handle');
+        const tEl = $('dl-social-tag');
+        const cBtn = $('dl-copy-tag-btn');
+        if (hEl) { hEl.textContent = handle; hEl.classList.toggle('hidden', !handle); }
+        if (tEl) { tEl.textContent = hashtag; tEl.classList.toggle('hidden', !hashtag); }
+        if (cBtn && hashtag) {
+          cBtn.classList.remove('hidden');
+          cBtn.onclick = async () => {
+            if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); }
+            try { await navigator.clipboard.writeText(hashtag); cBtn.textContent = I18n.t('dlCopiedTag'); } catch (_e) {}
+          };
+        }
+        socialCard.classList.remove('hidden');
+      }
       $('dl-loading').classList.add('hidden'); $('dl-content').classList.remove('hidden');
     } catch (_e) { $('dl-loading').classList.add('hidden'); $('dl-error').classList.remove('hidden'); }
   }

@@ -12,7 +12,7 @@ function mountAdminRoutes(app, ctx) {
   const {
     authManager, configManager, storage, stateMachine, printer, compositor,
     wsHub, uploadFrame, multerWrap, safePath, fail, sendErr,
-    parseUnlockInput, allowedPaymentMethods, applyCompositorMemoryProfile, getNet, getSettingsPayload,
+    parseUnlockInput, allowedPaymentMethods, applyCompositorMemoryProfile, buildBackupZip, getNet, getSettingsPayload,
     getAdminSettingsPayload, getHealthPayload, getDashboardPayload, listFrames,
     executePrint, recordSessionPrint, syncState, syncDash
   } = ctx;
@@ -296,10 +296,24 @@ function mountAdminRoutes(app, ctx) {
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 24;
     const rawOffset = req.query.offset !== undefined && req.query.offset !== '' ? Number(req.query.offset) : 0;
     const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
-    const all = storage.getSessions();
-    const total = all.length;
-    const slice = all.slice(offset, offset + limit);
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const pay = ['cash', 'transfer', 'free'].includes(req.query.pay) ? req.query.pay : '';
+    let filtered = storage.getSessions();
+    if (pay) filtered = filtered.filter((s) => (s.paymentMethod || (Number(s.revenue) === 0 ? 'free' : 'cash')) === pay);
+    if (q) {
+      filtered = filtered.filter((s) => [s.id, s.frameName, s.layout, s.filter].some((v) => String(v || '').toLowerCase().includes(q)));
+    }
+    const total = filtered.length;
+    const slice = filtered.slice(offset, offset + limit);
     return res.json({ ok: true, sessions: slice, total, limit, offset, hasMore: offset + slice.length < total });
+  });
+  app.get('/api/admin/backup/download', requireAdmin, (req, res) => {
+    const cfg = configManager.get();
+    const zipBuf = buildBackupZip({ dataDir: cfg.dataDir, configPath: cfg.configPath, framesDir: storage.framesDir, storage });
+    const stamp = storage.getLocalDateString();
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="baan-krob-backup-${stamp}.zip"`);
+    return res.send(zipBuf);
   });
   app.get('/api/admin/dashboard', requireAdmin, (req, res) => res.json(getDashboardPayload()));
 
@@ -319,6 +333,13 @@ function mountAdminRoutes(app, ctx) {
       wsHub.broadcast('FRAMES_UPDATED', { frames: listFrames(false) });
       return res.status(201).json({ ok: true, frame, warning: v.warning || null });
     } catch (err) { return fail(res, 400, `ไม่สามารถอ่านไฟล์ภาพ PNG ได้: ${err.message}`); }
+  });
+  app.post('/api/admin/frames/reorder', requireAdmin, (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.length) return fail(res, 400, 'กรุณาส่งลำดับ ID ของกรอบรูป');
+    const frames = storage.reorderFrames(ids);
+    wsHub.broadcast('FRAMES_UPDATED', { frames });
+    return res.json({ ok: true, frames });
   });
   app.patch('/api/admin/frames/:id', requireAdmin, (req, res) => {
     const patch = {};

@@ -27,7 +27,7 @@ function mountKioskRoutes(app, ctx) {
   const {
     publicDir, storage, stateMachine, configManager, printer, compositor,
     uploadPhotos, multerWrap, safePath, isSafeSeg, fail, sendErr,
-    detectExt, buildWifiQr, defaultPriceForCopies, allowedPaymentMethods,
+    detectExt, buildWifiQr, buildZipBuffer, defaultPriceForCopies, allowedPaymentMethods,
     getNet, getPublicStatePayload, listFrames, executePrint, syncState, syncDash
   } = ctx;
 
@@ -45,8 +45,8 @@ function mountKioskRoutes(app, ctx) {
   app.use(express.static(publicDir));
 
   app.get('/api/health', (req, res) => {
-    const net = getNet();
-    res.json({ ok: true, state: stateMachine.getState(), lanIp: net.lanIp, port: net.port, printMode: configManager.get().printMode });
+    const net = getNet(), cfg = configManager.get();
+    res.json({ ok: true, version: '8.5.0', state: stateMachine.getState(), lanIp: net.lanIp, port: net.port, printMode: cfg.printMode, lowRamMode: cfg.lowRamMode !== false });
   });
   app.get('/api/state', (req, res) => res.json(getPublicStatePayload()));
   app.get('/api/layouts', (req, res) => res.json({ layouts: LAYOUTS, filters: FILTERS }));
@@ -226,6 +226,20 @@ function mountKioskRoutes(app, ctx) {
     catch (err) { sendErr(res, err); }
   });
 
+  app.post('/api/sessions/:id/extend', (req, res) => {
+    if (configManager.get().featureResultExtend === false) {
+      return fail(res, 403, 'ฟีเจอร์ต่อเวลาหน้าผลลัพธ์ถูกปิดใช้งานอยู่');
+    }
+    try {
+      const addSec = req.body?.seconds !== undefined ? Number(req.body.seconds) : 30;
+      const r = stateMachine.extendResult(req.params.id, addSec, 180);
+      syncState();
+      return res.json({ ok: true, state: r.state, remainingSeconds: r.remainingSeconds });
+    } catch (err) {
+      return sendErr(res, err);
+    }
+  });
+
   app.get('/api/sessions/:id/public', async (req, res) => {
     const s = storage.getSessionById(req.params.id);
     if (!s) return fail(res, 404, 'ไม่พบข้อมูลรูปภาพของรอบนี้');
@@ -245,8 +259,33 @@ function mountKioskRoutes(app, ctx) {
       id: s.id, createdAt: s.createdAt, layout: s.layout, filter: s.filter, frameName: s.frameName,
       photoUrl: s.photoUrl, gifUrl: s.gifUrl, mp4Url: s.mp4Url || null, rawUrls: s.rawUrls,
       qrDataUrl: qrs.qrDataUrl, downloadUrl, wifiSsid: qrs.wifiSsid, wifiQrDataUrl: qrs.wifiQrDataUrl,
-      shopName: cfg.shopName
+      shopName: cfg.shopName, socialHandle: cfg.socialHandle || '', socialHashtag: cfg.socialHashtag || ''
     });
+  });
+
+  app.get('/api/sessions/:id/download/zip', (req, res) => {
+    if (!isSafeSeg(req.params.id)) return fail(res, 400, 'รหัสรอบถ่ายไม่ถูกต้อง');
+    const s = storage.getSessionById(req.params.id);
+    if (!s) return fail(res, 404, 'ไม่พบรอบถ่ายที่ต้องการดาวน์โหลด');
+    const entries = [];
+    const addFile = (relName, zipName) => {
+      const fp = relName ? safePath(storage.sessionsDir, s.id, relName) : null;
+      if (fp && fs.existsSync(fp)) entries.push({ name: zipName, data: fs.readFileSync(fp) });
+    };
+    addFile('photo.png', `baan-krob-${s.id}-A6.png`);
+    addFile('animation.gif', `baan-krob-${s.id}-live.gif`);
+    addFile('animation.mp4', `baan-krob-${s.id}-live.mp4`);
+    if (Array.isArray(s.rawFilenames)) {
+      s.rawFilenames.forEach((rawName, idx) => {
+        const ext = path.extname(rawName) || '.jpg';
+        addFile(rawName, `raw-shots/shot-${idx + 1}${ext}`);
+      });
+    }
+    if (!entries.length) return fail(res, 404, 'ไม่พบไฟล์สำหรับดาวน์โหลด');
+    const zipBuf = buildZipBuffer(entries);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="baan-krob-${s.id}-all.zip"`);
+    return res.send(zipBuf);
   });
 
   app.get('/api/sessions/:id/download/:type', (req, res) => {

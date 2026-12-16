@@ -821,6 +821,7 @@
 
       const fr = $('filter-row');
       fr.replaceChildren();
+      const thumbShot = Array.isArray(st.shots) && st.shots[0] ? st.shots[0] : null;
       FILTERS.forEach((f, fIdx) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -830,6 +831,14 @@
         swatch.className = 'filter-swatch';
         swatch.dataset.filter = f.id;
         swatch.setAttribute('aria-hidden', 'true');
+        if (thumbShot && thumbShot.url) {
+          const thumbImg = document.createElement('img');
+          thumbImg.className = 'filter-swatch-img';
+          thumbImg.alt = '';
+          thumbImg.src = thumbShot.url;
+          thumbImg.style.filter = ctx.buildFilterCss(f.id, st.cfg);
+          swatch.appendChild(thumbImg);
+        }
         const lbl = document.createElement('span');
         lbl.textContent = I18n.t(f.key);
         b.replaceChildren(swatch, lbl);

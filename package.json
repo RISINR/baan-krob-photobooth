@@ -1,6 +1,6 @@
 {
   "name": "baan-krob-photobooth",
-  "version": "1.0.0",
+  "version": "8.5.0",
   "description": "Local-first Street Art Photo Booth for Baan Krob Art & Frame",
   "main": "src/server.js",
   "scripts": {

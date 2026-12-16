@@ -195,6 +195,25 @@ function createStorage({ dataDir, starterFramesDir }) {
       if (fp && fp.startsWith(base + path.sep) && fs.existsSync(fp)) try { fs.unlinkSync(fp); } catch (_) {}
       return removed;
     },
+    reorderFrames(orderedIds) {
+      if (!Array.isArray(orderedIds)) return [...db.frames];
+      const byId = new Map(db.frames.map((f) => [f.id, f]));
+      const next = [];
+      const seen = new Set();
+      for (const rawId of orderedIds) {
+        const id = String(rawId || '').trim();
+        if (id && !seen.has(id) && byId.has(id)) {
+          next.push(byId.get(id));
+          seen.add(id);
+        }
+      }
+      for (const f of db.frames) {
+        if (!seen.has(f.id)) next.push(f);
+      }
+      db.frames = next;
+      save();
+      return [...db.frames];
+    },
     addSession(session) {
       const rev = Number(session.revenue) || 0, cost = Number(session.cost) || 0;
       const paymentMethod = resolvePaymentMethod(session.paymentMethod, rev);

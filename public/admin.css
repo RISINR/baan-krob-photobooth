@@ -1147,4 +1147,8 @@ body.pos-compact .copy-stepper-bar { padding: 4px 8px; }
 .fb-canvas-wrap canvas { width: 220px; height: auto; aspect-ratio: 1240 / 1748; box-shadow: var(--p-shadow-sm); }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .fb-color { padding: 4px; height: 42px; cursor: pointer; }
+.inp-compact { min-height: 36px; padding: 4px 10px; font-size: 0.84rem; width: auto; max-width: 190px; }
+.sm-qr-box { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px; border: 1px solid var(--p-border); border-radius: var(--p-r-ctrl); background: var(--p-surface-sub); }
+.sm-qr-box img { width: 84px; height: 84px; background: #fff; padding: 4px; border-radius: 6px; border: 1px solid var(--p-border); flex-shrink: 0; }
+.sm-qr-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .fb-grid { grid-template-columns: 1fr; } .grid-3 { grid-template-columns: 1fr; } }
