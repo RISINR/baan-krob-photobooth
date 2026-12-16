@@ -54,7 +54,7 @@ test('Bug 1: abandoned session idleTimeoutSeconds auto-locks to STANDBY and hear
     configPath: env.configPath,
     port: 0,
     printMode: 'mock',
-    idleTimeoutSeconds: 0.16,
+    idleTimeoutSeconds: 0.35,
   });
   const net = await inst.start(0);
   const baseUrl = `http://127.0.0.1:${net.port}`;
@@ -73,16 +73,16 @@ test('Bug 1: abandoned session idleTimeoutSeconds auto-locks to STANDBY and hear
   });
   const { session } = await unlockRes.json();
 
-  await new Promise((r) => setTimeout(r, 90));
+  await new Promise((r) => setTimeout(r, 180));
   const hbRes = await fetch(`${baseUrl}/api/sessions/${session.id}/heartbeat`, { method: 'POST' });
   assert.equal(hbRes.status, 200);
   assert.equal((await hbRes.json()).ok, true);
 
-  await new Promise((r) => setTimeout(r, 90));
+  await new Promise((r) => setTimeout(r, 220));
   const stateMid = await (await fetch(`${baseUrl}/api/state`)).json();
   assert.equal(stateMid.state, 'UNLOCKED', 'heartbeat should have extended idle timer');
 
-  await new Promise((r) => setTimeout(r, 190));
+  await new Promise((r) => setTimeout(r, 260));
   const stateAfter = await (await fetch(`${baseUrl}/api/state`)).json();
   assert.equal(stateAfter.state, 'STANDBY', 'abandoned session should auto-lock to STANDBY');
 });
