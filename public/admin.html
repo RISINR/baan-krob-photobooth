@@ -146,6 +146,8 @@
             <span id="active-badge" class="pill hidden"></span>
           </div>
 
+          <div id="ops-alerts" class="ops-alerts hidden" aria-live="polite"></div>
+
           <div class="kpi-strip">
             <div class="kpi-mini"><span class="muted sm">รอบวันนี้</span><strong id="ctrl-today-s" class="tnum">0</strong></div>
             <div class="kpi-mini"><span class="muted sm">รายรับวันนี้</span><strong id="ctrl-today-rev" class="tnum">0฿</strong></div>
@@ -281,6 +283,37 @@
               <button type="button" id="cal-print-btn" class="btn">ทดสอบพิมพ์ A6 (Calibration)</button>
             </div>
             <div id="cal-result" class="alert hidden mt-sm"></div>
+          </div>
+          <div class="panel">
+            <div class="p-head">
+              <h2>จำนวนกระดาษ &amp; ม้วนฟิล์มคงเหลือ</h2>
+              <span id="paper-status-pill" class="pill tnum">100 แผ่น</span>
+            </div>
+            <div class="paper-summary-row">
+              <strong id="paper-remaining-val" class="tnum">100</strong>
+              <span class="muted sm">แผ่น (นับลดอัตโนมัติเมื่อพิมพ์จริง Live)</span>
+            </div>
+            <div class="paper-meter" role="progressbar" aria-valuemin="0" aria-valuemax="200" aria-valuenow="100">
+              <div id="paper-bar-fill" class="paper-meter-fill" style="width:50%"></div>
+            </div>
+            <div class="paper-quick-row mt-sm">
+              <button type="button" class="btn btn-sm" data-paper-add="50">+50 แผ่น</button>
+              <button type="button" class="btn btn-sm btn-primary" data-paper-add="100">+100 แผ่น (1 ม้วน)</button>
+              <button type="button" class="btn btn-sm" data-paper-add="200">+200 แผ่น</button>
+            </div>
+            <div class="grid-2 mt-sm">
+              <div>
+                <label class="lbl" for="paper-set-inp">ตั้งจำนวนคงเหลือเอง (แผ่น)</label>
+                <div class="row-gap">
+                  <input id="paper-set-inp" class="inp tnum" type="number" min="0" max="10000" placeholder="เช่น 100" />
+                  <button type="button" id="paper-set-btn" class="btn btn-sm">ตั้งค่า</button>
+                </div>
+              </div>
+              <div>
+                <label class="lbl" for="paper-threshold-inp">แจ้งเตือนเมื่อเหลือน้อยกว่า (แผ่น)</label>
+                <input id="paper-threshold-inp" class="inp tnum" type="number" min="0" max="1000" value="20" />
+              </div>
+            </div>
           </div>
           <div class="panel">
             <div class="p-head"><h2>ประวัติการพิมพ์</h2><button type="button" id="refresh-jobs-btn" class="btn btn-sm">รีเฟรช</button></div>
@@ -505,7 +538,13 @@
               <p>ลบไฟล์รูปถ่ายเก่าในเครื่อง (สถิติยอดขาย กรอบรูป และบัญชีกำไรยังอยู่ครบ)</p>
             </aside>
             <div class="panel">
-              <div class="p-head"><h2>ปริมาณพื้นที่ใช้งาน</h2><span id="storage-pill" class="pill tnum">0 MB</span></div>
+              <div class="p-head">
+                <h2>ปริมาณพื้นที่ใช้งาน</h2>
+                <div class="row-gap">
+                  <span id="disk-free-pill" class="pill tnum hidden">ว่าง - MB</span>
+                  <span id="storage-pill" class="pill tnum">0 MB</span>
+                </div>
+              </div>
               <div class="seg-3">
                 <button type="button" class="btn btn-sm" data-clean-days="7">เก่ากว่า 7 วัน</button>
                 <button type="button" class="btn btn-sm" data-clean-days="30">เก่ากว่า 30 วัน</button>

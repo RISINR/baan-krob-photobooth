@@ -14,7 +14,8 @@ const DEFAULT_CONFIG = {
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
   boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
-  wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: ''
+  wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: '',
+  paperRemaining: 100, paperLowThreshold: 20, diskWarnMB: 500
 };
 const KEYS = Object.keys(DEFAULT_CONFIG);
 const ENUM_RULES = {
@@ -29,7 +30,8 @@ const RANGE_RULES = {
   rulesTimeoutSeconds: [5, 120, 'int'], captureReadySeconds: [10, 180, 'int'],
   studioPickSeconds: [15, 300, 'int'], studioDecorateSeconds: [15, 300, 'int'],
   price1Copy: [0, 10000, 'int'], price2Copies: [0, 10000, 'int'], priceDigital: [0, 10000, 'int'], costPerPrint: [0, 5000, 'int'],
-  filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float']
+  filterBrightness: [0.7, 1.4, 'float'], filterContrast: [0.7, 1.8, 'float'], filterSaturation: [0.5, 1.6, 'float'],
+  paperRemaining: [0, 10000, 'int'], paperLowThreshold: [0, 1000, 'int'], diskWarnMB: [50, 50000, 'int']
 };
 const genBoothId = () => `booth-${crypto.randomBytes(2).toString('hex')}`;
 const genPairCode = () => crypto.randomBytes(3).toString('hex').toUpperCase();

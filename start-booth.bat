@@ -1,108 +1,82 @@
 @echo off
-chcp 65001 >nul
-setlocal enabledelayedexpansion
-
+setlocal
 cd /d "%~dp0"
-
-echo ==================================================
-echo   บ้านกรอบ อาร์ต แอนด์ เฟรม — Photo Booth Launcher
-echo ==================================================
-echo.
+title Baan Krob PhotoBooth Launcher
 
 where node >nul 2>&1
 if errorlevel 1 (
-  echo [ERROR] ไม่พบ Node.js ในเครื่อง กรุณาติดตั้ง Node.js 18+ จาก https://nodejs.org
+  echo [ERROR] Node.js is required but not found!
+  echo Please install Node.js 18+ LTS from: https://nodejs.org
+  echo Or open PowerShell and run: winget install OpenJS.NodeJS.LTS
   pause
   exit /b 1
 )
 
-for /f "tokens=*" %%v in ('node -v') do set "NODE_VER=%%v"
-echo [OK] พบ Node.js เวอร์ชัน %NODE_VER%
-
-if not exist "node_modules" (
-  echo [INFO] กำลังติดตั้งแพ็กเกจ Node.js ^(npm install^)...
-  call npm install
+if not exist "node_modules\express" (
+  echo [SETUP] Installing dependencies ^(first time only^)...
+  call npm.cmd install
   if errorlevel 1 (
-    echo [ERROR] ติดตั้ง npm install ไม่สำเร็จ
+    echo [ERROR] npm install failed. Check network connection or node installation.
     pause
     exit /b 1
   )
 )
 
-set "HAS_FRAMES=0"
-if exist "data\frames\*.png" set "HAS_FRAMES=1"
-if "%HAS_FRAMES%"=="0" (
-  echo [INFO] กำลังสร้างกรอบรูปเริ่มต้นใน data\frames ...
-  node scripts/generate-starter-frames.js
-  if errorlevel 1 (
-    echo [ERROR] สร้างกรอบรูปเริ่มต้นไม่สำเร็จ
-    pause
-    exit /b 1
-  )
+node -e "try{require('sharp')}catch(e){process.exit(1)}"
+if errorlevel 1 (
+  echo [SETUP] Rebuilding native image module ^(sharp^) for Windows...
+  call npm.cmd rebuild sharp
 )
 
-set "PORT=3000"
-for /f "usebackq tokens=*" %%p in (`powershell -NoProfile -Command "if ($env:PORT) { $env:PORT } elseif (Test-Path 'config.json') { (Get-Content 'config.json' -Raw | ConvertFrom-Json).port } else { 3000 }"`) do (
-  if not "%%p"=="" set "PORT=%%p"
-)
-
-echo [INFO] กำลังเริ่มเซิร์ฟเวอร์ Photo Booth บนพอร์ต %PORT% ...
-start "BaanKrob PhotoBooth Server" /min cmd /c "node src/server.js"
-
-set "READY=0"
-for /l %%i in (1,1,30) do (
-  if "!READY!"=="0" (
-    powershell -NoProfile -Command "try { $r = Invoke-RestMethod -Uri 'http://localhost:%PORT%/api/health' -TimeoutSec 2; if ($r.ok) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
-    if not errorlevel 1 (
-      set "READY=1"
-    ) else (
-      timeout /t 1 /nobreak >nul
-    )
-  )
-)
-
-if "%READY%"=="0" (
-  echo [ERROR] เซิร์ฟเวอร์ไม่ตอบสนองที่ http://localhost:%PORT%/api/health
+echo [CHECK] Running quick system check...
+node scripts/preflight.js --quick
+if errorlevel 1 (
+  echo.
+  echo [ERROR] Preflight check failed. Fix [MISSING] items above and retry.
   pause
   exit /b 1
 )
 
-for /f "usebackq tokens=*" %%a in (`powershell -NoProfile -Command "$r = Invoke-RestMethod -Uri 'http://localhost:%PORT%/api/health'; Write-Output ('http://' + $r.lanIp + ':' + $r.port + '/admin')"`) do (
-  set "ADMIN_LAN_URL=%%a"
+set "PB_PORT=3000"
+if exist "config.json" (
+  for /f "usebackq delims=" %%P in (`node -e "try{console.log(JSON.parse(require('fs').readFileSync('config.json','utf8')).port||3000)}catch{console.log(3000)}"`) do set "PB_PORT=%%P"
 )
 
-echo.
-echo [READY] เซิร์ฟเวอร์พร้อมใช้งานแล้ว!
-echo   - หน้าจอตู้ลูกค้า (Kiosk) : http://localhost:%PORT%
-echo   - หน้าควบคุมพนักงาน (Admin): %ADMIN_LAN_URL%
-echo.
+powershell -NoProfile -NonInteractive -Command "try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 http://127.0.0.1:%PB_PORT%/api/health; exit 0 } catch { exit 1 }"
+if errorlevel 1 (
+  echo [START] Starting PhotoBooth server on port %PB_PORT%...
+  start "BaanKrobPhotoBoothServer" /min cmd /c "node src\server.js"
+  set /a TRIES=0
+  :wait_loop
+  timeout /t 1 /nobreak >nul
+  powershell -NoProfile -NonInteractive -Command "try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 http://127.0.0.1:%PB_PORT%/api/health; exit 0 } catch { exit 1 }"
+  if errorlevel 1 (
+    set /a TRIES+=1
+    if %TRIES% lss 20 goto wait_loop
+    echo [ERROR] Server did not respond within 20s on port %PB_PORT%.
+    pause
+    exit /b 1
+  )
+) else (
+  echo [INFO] PhotoBooth server is already running on port %PB_PORT%.
+)
+
+set "KIOSK_URL=http://localhost:%PB_PORT%"
+set "ADMIN_URL=http://localhost:%PB_PORT%/admin"
+echo [READY] Kiosk: %KIOSK_URL%
+echo [READY] Admin: %ADMIN_URL%
 
 set "BROWSER_EXE="
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "BROWSER_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not defined BROWSER_EXE if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "BROWSER_EXE=%LocalAppData%\Google\Chrome\Application\chrome.exe"
-
-if not defined BROWSER_EXE (
-  where chrome >nul 2>&1
-  if not errorlevel 1 set "BROWSER_EXE=chrome"
-)
-
-if not defined BROWSER_EXE (
-  if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
-  if not defined BROWSER_EXE if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
-  if not defined BROWSER_EXE (
-    where msedge >nul 2>&1
-    if not errorlevel 1 set "BROWSER_EXE=msedge"
-  )
-)
+if not defined BROWSER_EXE if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_EXE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER_EXE if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "BROWSER_EXE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 
 if defined BROWSER_EXE (
-  echo [INFO] กำลังเปิดเบราว์เซอร์โหมด Kiosk: "%BROWSER_EXE%"
-  start "" "%BROWSER_EXE%" --kiosk "http://localhost:%PORT%" --autoplay-policy=no-user-gesture-required --disable-pinch --overscroll-history-navigation=0
+  echo [KIOSK] Opening fullscreen Kiosk browser...
+  start "" "%BROWSER_EXE%" --kiosk "%KIOSK_URL%" --no-first-run --disable-pinch --overscroll-history-navigation=0
 ) else (
-  echo [WARN] ไม่พบ Google Chrome หรือ Microsoft Edge กรุณาเปิด http://localhost:%PORT% ด้วยตนเอง
+  echo [WARN] Chrome/Edge not found in default folder. Opening default browser...
+  start "" "%KIOSK_URL%"
 )
-
-echo.
-echo กดปิดหน้าต่างนี้ได้เมื่อเปิดหน้าจอตู้เรียบร้อยแล้ว (หน้าต่าง Server จะทำงานต่อเนื่อง)
-exit /b 0

@@ -21,7 +21,7 @@
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
-    kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
+    kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, health: null, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
     frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
@@ -60,7 +60,13 @@
     if (typeof p.remainingSeconds === 'number') S.remaining = p.remainingSeconds;
     if (typeof p.kioskCount === 'number') S.kioskCount = p.kioskCount;
     if (p.lanUrl) S.lanUrl = `${p.lanUrl.replace(/\/$/, '')}/admin`;
-    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'boothId', 'pairingCode'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
+    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'boothId', 'pairingCode', 'paperRemaining', 'paperLowThreshold', 'diskWarnMB'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
+    if (S.health) {
+      if (p.paperRemaining !== undefined) S.health.paperRemaining = Number(p.paperRemaining) || 0;
+      if (p.paperLowThreshold !== undefined) S.health.paperLowThreshold = Number(p.paperLowThreshold) || 0;
+      S.health.paperLow = (S.health.paperRemaining || 0) <= (S.health.paperLowThreshold || 0);
+      renderHealth(S.health);
+    }
     if (S.cfg.shopName) $('shop-title').textContent = S.cfg.shopName;
     if (S.cfg.eventName) $('event-sub').textContent = ` • ${S.cfg.eventName}`;
     renderStatus(); renderSettings();
@@ -212,6 +218,77 @@
     }
   }
 
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach((x) => {
+      const on = x.dataset.tab === tabName;
+      x.classList.toggle('active', on);
+      x.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${tabName}`));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (tabName === 'analytics') refreshAnalytics().catch(() => {});
+  }
+
+  function renderHealth(h) {
+    if (!h) return;
+    S.health = { ...h };
+    const rem = Math.max(0, Number(h.paperRemaining) || 0);
+    const lowThresh = Math.max(0, Number(h.paperLowThreshold) || 20);
+    const remEl = $('paper-remaining-val');
+    if (remEl) remEl.textContent = String(rem);
+    const thrInp = $('paper-threshold-inp');
+    if (thrInp && document.activeElement !== thrInp) thrInp.value = String(lowThresh);
+    const pill = $('paper-status-pill');
+    if (pill) {
+      pill.textContent = `${rem} แผ่น`;
+      pill.className = `pill tnum ${rem === 0 ? 'p-err' : h.paperLow ? 'p-warn' : 'p-ok'}`;
+    }
+    const bar = $('paper-bar-fill');
+    if (bar) {
+      const pct = Math.max(0, Math.min(100, Math.round((rem / Math.max(100, rem, lowThresh * 4)) * 100)));
+      bar.style.width = `${pct}%`;
+      bar.className = `paper-meter-fill${rem === 0 ? ' is-empty' : h.paperLow ? ' is-low' : ''}`;
+    }
+    const diskPill = $('disk-free-pill');
+    if (diskPill) {
+      if (typeof h.freeDiskMB === 'number') {
+        diskPill.textContent = `ว่าง ${h.freeDiskMB >= 1024 ? `${(h.freeDiskMB / 1024).toFixed(1)} GB` : `${h.freeDiskMB} MB`}`;
+        diskPill.className = `pill tnum ${h.diskLow ? 'p-err' : 'p-ok'}`;
+      } else {
+        diskPill.classList.add('hidden');
+      }
+    }
+    const box = $('ops-alerts');
+    if (!box) return;
+    const alerts = [];
+    if (h.isDefaultPin) alerts.push({ msg: 'ยังใช้รหัส PIN ค่าเริ่มต้น (1234) — แนะนำเปลี่ยนรหัสก่อนเปิดหน้าร้าน', tab: 'settings', btn: 'เปลี่ยน PIN' });
+    if (rem === 0) alerts.push({ msg: 'กระดาษพิมพ์ A6 เหลือ 0 แผ่น — เติมกระดาษแล้วกดอัปเดตตัวนับ', tab: 'printer', btn: 'เติมกระดาษ', err: true });
+    else if (h.paperLow) alerts.push({ msg: `กระดาษพิมพ์เหลือน้อย (${rem} แผ่น <= ${lowThresh}) — เตรียมม้วนสำรอง`, tab: 'printer', btn: 'จัดการกระดาษ' });
+    if (h.diskLow) alerts.push({ msg: `พื้นที่ดิสก์เหลือน้อย (${h.freeDiskMB} MB) — แนะนำล้างรูปเก่า`, tab: 'settings', btn: 'ล้างพื้นที่', err: true });
+
+    if (!alerts.length) {
+      box.replaceChildren();
+      box.classList.add('hidden');
+      return;
+    }
+    const nodes = alerts.map((a) => {
+      const row = document.createElement('div');
+      row.className = `ops-alert-row${a.err ? ' is-err' : ''}`;
+      const span = document.createElement('span');
+      span.className = 'ops-alert-msg';
+      span.textContent = a.msg;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm';
+      btn.dataset.jumpTab = a.tab;
+      btn.textContent = a.btn;
+      row.replaceChildren(span, btn);
+      return row;
+    });
+    box.replaceChildren(...nodes);
+    box.classList.remove('hidden');
+  }
+
   function renderDashboard(d) {
     if (!d) return;
     $('st-today-s').textContent = d.today?.sessionsCount ?? 0; $('st-today-p').textContent = d.today?.printsCount ?? 0;
@@ -222,6 +299,7 @@
     $('st-total-p').textContent = `สะสมทั้งหมด ${d.totals?.printsCount ?? 0} ใบ`;
     if (d.network?.adminUrl) S.lanUrl = d.network.adminUrl;
     if (d.settings) applyState(d.settings);
+    if (d.health) renderHealth(d.health);
     if (Array.isArray(d.kioskCameras)) { S.cameras = d.kioskCameras; renderCameras(); }
     if (!S.sessionsPaginated && Array.isArray(d.sessions)) {
       S.sessions = d.sessions.slice(0, GALLERY_PAGE_SIZE);
@@ -458,16 +536,36 @@
     document.querySelectorAll('.key-btn').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.key; if (k === 'clear') $('pin-input').value = ''; else if (k === 'back') $('pin-input').value = $('pin-input').value.slice(0, -1); else if ($('pin-input').value.length < 12) $('pin-input').value += k;
     }));
-    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((x) => {
-        const on = x === b;
-        x.classList.toggle('active', on);
-        x.setAttribute('aria-selected', String(on));
-      });
-      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${b.dataset.tab}`));
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      if (b.dataset.tab === 'analytics') refreshAnalytics().catch(() => {});
-    }));
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $('ops-alerts')?.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-jump-tab]');
+      if (b) switchTab(b.dataset.jumpTab);
+    });
+    const updatePaper = async (action, amount) => {
+      try {
+        const threshVal = $('paper-threshold-inp')?.value;
+        const r = await api('/api/admin/paper', {
+          method: 'POST',
+          body: JSON.stringify({
+            action,
+            amount,
+            ...(threshVal !== '' && threshVal !== undefined ? { paperLowThreshold: Number(threshVal) } : {})
+          })
+        });
+        if (r.health) renderHealth(r.health);
+        toast(`อัปเดตกระดาษคงเหลือเป็น ${r.paperRemaining} แผ่นแล้ว`, 'ok');
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    document.querySelectorAll('[data-paper-add]').forEach((b) => b.addEventListener('click', () => updatePaper('add', Number(b.dataset.paperAdd))));
+    $('paper-set-btn')?.addEventListener('click', () => {
+      const val = Number($('paper-set-inp')?.value);
+      if (!Number.isFinite(val) || val < 0) return toast('กรุณาระบุจำนวนแผ่น >= 0', 'err');
+      updatePaper('set', val);
+    });
+    $('paper-threshold-inp')?.addEventListener('change', () => {
+      const rem = S.health?.paperRemaining ?? S.cfg.paperRemaining ?? 100;
+      updatePaper('set', rem);
+    });
     $('pos-mode-btn').addEventListener('click', () => {
       applyPosMode(!document.body.classList.contains('pos-compact'));
     });
@@ -557,7 +655,7 @@
       const currentPin = $('pin-cur').value.trim(), newPin = $('pin-new').value.trim(), conf = $('pin-confirm').value.trim();
       if (!currentPin || !newPin) return toast('กรุณากรอก PIN ปัจจุบันและ PIN ใหม่', 'err');
       if (newPin !== conf) return toast('PIN ใหม่และช่องยืนยันไม่ตรงกัน', 'err');
-      try { await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ currentPin, newPin }) }); $('pin-cur').value = $('pin-new').value = $('pin-confirm').value = ''; toast('เปลี่ยนรหัส PIN สำเร็จ', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { await api('/api/admin/pin', { method: 'POST', body: JSON.stringify({ currentPin, newPin }) }); $('pin-cur').value = $('pin-new').value = $('pin-confirm').value = ''; api('/api/admin/health').then((r) => r.health && renderHealth(r.health)).catch(() => {}); toast('เปลี่ยนรหัส PIN สำเร็จ', 'ok'); } catch (e) { toast(e.message, 'err'); }
     });
     document.querySelectorAll('[data-clean-days]').forEach((b) => b.addEventListener('click', () => {
       const days = Number(b.dataset.cleanDays);

@@ -1,99 +1,80 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
-
-echo "=================================================="
-echo "  บ้านกรอบ อาร์ต แอนด์ เฟรม — Photo Booth Launcher"
-echo "=================================================="
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$APP_DIR"
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "[ERROR] ไม่พบ Node.js ในเครื่อง กรุณาติดตั้ง Node.js 18+"
+  echo "[ERROR] Node.js 18+ is required."
+  echo "Run on Linux Mint / Ubuntu:"
+  echo "  sudo apt update && sudo apt install -y nodejs npm"
   exit 1
 fi
 
-echo "[OK] พบ Node.js เวอร์ชัน $(node -v)"
-
-if [ ! -d "node_modules" ]; then
-  echo "[INFO] กำลังติดตั้งแพ็กเกจ Node.js (npm install)..."
+if [ ! -d "node_modules/express" ]; then
+  echo "[SETUP] Installing npm dependencies (first run)..."
   npm install
 fi
 
-shopt -s nullglob
-FRAME_FILES=(data/frames/*.png)
-shopt -u nullglob
-if [ ${#FRAME_FILES[@]} -eq 0 ]; then
-  echo "[INFO] กำลังสร้างกรอบรูปเริ่มต้นใน data/frames ..."
-  node scripts/generate-starter-frames.js
+if ! node -e "require('sharp')" >/dev/null 2>&1; then
+  echo "[SETUP] Rebuilding native image module (sharp) for Linux..."
+  npm rebuild sharp || npm install
 fi
 
-PORT="${PORT:-}"
-if [ -z "$PORT" ]; then
-  PORT="$(node -e "try{const c=require('./config.json');console.log(c.port||3000)}catch{console.log(3000)}")"
-fi
-
-SERVER_PID=""
-cleanup() {
-  if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo ""
-    echo "[INFO] กำลังปิดเซิร์ฟเวอร์ (PID $SERVER_PID)..."
-    kill "$SERVER_PID" 2>/dev/null || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT INT TERM
-
-echo "[INFO] กำลังเริ่มเซิร์ฟเวอร์ Photo Booth บนพอร์ต $PORT ..."
-node src/server.js &
-SERVER_PID=$!
-
-HEALTH_JSON=""
-for _ in $(seq 1 30); do
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo "[ERROR] เซิร์ฟเวอร์หยุดทำงานก่อนพร้อมใช้งาน"
-    exit 1
-  fi
-  if HEALTH_JSON="$(node -e "fetch('http://localhost:${PORT}/api/health').then(r=>r.ok?r.text():Promise.reject()).then(t=>process.stdout.write(t)).catch(()=>process.exit(1))" 2>/dev/null)"; then
-    break
-  fi
-  sleep 1
-done
-
-if [ -z "$HEALTH_JSON" ]; then
-  echo "[ERROR] เซิร์ฟเวอร์ไม่ตอบสนองที่ http://localhost:${PORT}/api/health"
+echo "[CHECK] Running system preflight..."
+if ! node scripts/preflight.js --quick; then
+  echo "[ERROR] Preflight check failed. Fix [MISSING] items above and try again."
   exit 1
 fi
 
-ADMIN_LAN_URL="$(node -e "const d=JSON.parse(process.argv[1]);console.log('http://'+d.lanIp+':'+d.port+'/admin')" "$HEALTH_JSON")"
+PB_PORT="$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('config.json','utf8')).port||3000)}catch{console.log(3000)}")"
+mkdir -p data
 
-echo ""
-echo "[READY] เซิร์ฟเวอร์พร้อมใช้งานแล้ว!"
-echo "  - หน้าจอตู้ลูกค้า (Kiosk) : http://localhost:${PORT}"
-echo "  - หน้าควบคุมพนักงาน (Admin): ${ADMIN_LAN_URL}"
-echo ""
+is_healthy() {
+  node -e "fetch('http://127.0.0.1:${PB_PORT}/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+}
 
-KIOSK_FLAGS=(
-  "--kiosk"
-  "http://localhost:${PORT}"
-  "--autoplay-policy=no-user-gesture-required"
-  "--disable-pinch"
-  "--overscroll-history-navigation=0"
-)
+if ! is_healthy; then
+  echo "[START] Launching Baan Krob PhotoBooth server on port ${PB_PORT}..."
+  nohup node src/server.js > data/server.log 2>&1 &
+  SERVER_PID=$!
+  echo "$SERVER_PID" > data/server.pid
 
-BROWSER_BIN=""
-for candidate in google-chrome chromium-browser chromium; do
-  if command -v "$candidate" >/dev/null 2>&1; then
-    BROWSER_BIN="$candidate"
-    break
+  READY=0
+  for _ in $(seq 1 20); do
+    if is_healthy; then
+      READY=1
+      break
+    fi
+    sleep 1
+  done
+  if [ "$READY" -ne 1 ]; then
+    echo "[ERROR] Server failed to start. Check data/server.log"
+    exit 1
+  fi
+else
+  echo "[INFO] PhotoBooth server is already running on port ${PB_PORT}."
+fi
+
+KIOSK_URL="http://localhost:${PB_PORT}"
+echo "[READY] Kiosk: ${KIOSK_URL} | Admin: ${KIOSK_URL}/admin"
+
+for BROWSER in google-chrome chromium chromium-browser microsoft-edge brave-browser; do
+  if command -v "$BROWSER" >/dev/null 2>&1; then
+    echo "[KIOSK] Opening fullscreen Kiosk via ${BROWSER}..."
+    nohup "$BROWSER" --kiosk "$KIOSK_URL" --no-first-run --disable-pinch --overscroll-history-navigation=0 >/dev/null 2>&1 &
+    exit 0
   fi
 done
 
-if [ -n "$BROWSER_BIN" ]; then
-  echo "[INFO] กำลังเปิดเบราว์เซอร์โหมด Kiosk: $BROWSER_BIN"
-  "$BROWSER_BIN" "${KIOSK_FLAGS[@]}"
+if command -v firefox >/dev/null 2>&1; then
+  echo "[KIOSK] Opening Kiosk via Firefox..."
+  nohup firefox --kiosk "$KIOSK_URL" >/dev/null 2>&1 &
+  exit 0
+fi
+
+if command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "$KIOSK_URL" >/dev/null 2>&1 &
 else
-  echo "[WARN] ไม่พบ google-chrome / chromium-browser / chromium"
-  echo "กรุณาเปิด http://localhost:${PORT} ด้วยเบราว์เซอร์ (กด Ctrl+C เพื่อหยุดเซิร์ฟเวอร์)"
-  wait "$SERVER_PID"
+  echo "Open in browser: ${KIOSK_URL}"
 fi

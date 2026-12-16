@@ -5,6 +5,8 @@ data/db.corrupt.*.json
 data/admin-tokens.json
 data/mock-print-log.json
 data/calibration-test.png
+data/server.pid
+data/server.log
 config.corrupt.*.json
 *.tmp
 .DS_Store

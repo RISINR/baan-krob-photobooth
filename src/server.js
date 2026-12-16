@@ -148,13 +148,43 @@ function createApp(options = {}) {
   const getSettingsPayload = () => configManager.getPublic();
   const getAdminSettingsPayload = () => configManager.getAdminSettings();
   const getPublicStatePayload = () => ({ ...stateMachine.getSnapshot(), ...getSettingsPayload(), lanUrl: getNet().lanUrl, kioskCount: getKioskCount() });
+  const getHealthPayload = () => {
+    const cfg = configManager.get(), disk = storage.getDiskUsage();
+    const paperRemaining = Math.max(0, Number(cfg.paperRemaining) || 0);
+    const paperLowThreshold = Math.max(0, Number(cfg.paperLowThreshold) || 0);
+    const freeDiskMB = disk.freeDiskMB !== undefined ? disk.freeDiskMB : null;
+    const diskWarnMB = Math.max(50, Number(cfg.diskWarnMB) || 500);
+    return {
+      isDefaultPin: cfg.adminPin === '1234',
+      paperRemaining,
+      paperLowThreshold,
+      paperLow: paperRemaining <= paperLowThreshold,
+      freeDiskMB,
+      diskWarnMB,
+      diskLow: freeDiskMB !== null && freeDiskMB <= diskWarnMB,
+      sessionsMB: disk.totalMB,
+      platform: process.platform,
+      nodeVersion: process.versions.node
+    };
+  };
+  const deductPaper = (copies) => {
+    const n = Math.max(0, Math.round(Number(copies) || 0));
+    if (n <= 0) return;
+    const cur = Math.max(0, Number(configManager.get().paperRemaining) || 0);
+    const next = Math.max(0, cur - n);
+    if (next !== cur) {
+      configManager.update({ paperRemaining: next });
+      broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() });
+    }
+  };
   const getDashboardPayload = () => {
     const net = getNet(), stats = storage.getStats(), sessions = storage.getSessions();
     return {
       today: stats.today, totals: stats.totals, sessions, sessionsTotal: sessions.length,
       kioskCameras: kioskCameras.map((c) => ({ ...c })),
       network: { lanIp: net.lanIp, port: net.port, kioskUrl: net.kioskUrl, adminUrl: net.adminUrl },
-      settings: getAdminSettingsPayload()
+      settings: getAdminSettingsPayload(),
+      health: getHealthPayload()
     };
   };
   const syncState = () => broadcast('STATE_SYNC', getPublicStatePayload());
@@ -210,6 +240,7 @@ function createApp(options = {}) {
     try {
       const printResult = await printer.printImage({ filePath, copies, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
       const job = storage.addPrintJob({ sessionId, type, filePath, copies, mode: cfg.printMode, printerName: cfg.printerName, status: cfg.printMode === 'mock' ? 'mock' : 'sent' });
+      if (printResult?.printed && printResult.mode === 'live') deductPaper(copies);
       return { ok: true, job, printResult };
     } catch (err) {
       const job = storage.addPrintJob({ sessionId, type, filePath, copies, mode: cfg.printMode, printerName: cfg.printerName, status: 'failed', error: err.message });
@@ -466,6 +497,29 @@ function createApp(options = {}) {
       return res.json({ ok: true, settings: getAdminSettingsPayload() });
     } catch (err) { return fail(res, 400, err.message); }
   });
+  app.get('/api/admin/health', requireAdmin, (req, res) => res.json({ ok: true, health: getHealthPayload() }));
+  app.post('/api/admin/paper', requireAdmin, (req, res) => {
+    const action = req.body?.action === 'set' ? 'set' : 'add';
+    const rawAmt = Number(req.body?.amount);
+    if (!Number.isFinite(rawAmt) || rawAmt < 0) return fail(res, 400, 'จำนวนแผ่นกระดาษต้องเป็นตัวเลข >= 0');
+    const amt = Math.round(rawAmt);
+    const cur = Math.max(0, Number(configManager.get().paperRemaining) || 0);
+    const nextPaper = Math.max(0, Math.min(10000, action === 'set' ? amt : cur + amt));
+    const patch = { paperRemaining: nextPaper };
+    if (req.body?.paperLowThreshold !== undefined && req.body?.paperLowThreshold !== '') {
+      patch.paperLowThreshold = Number(req.body.paperLowThreshold);
+    }
+    try {
+      configManager.update(patch);
+      broadcast('SETTINGS_UPDATED', { settings: getSettingsPayload() });
+      syncState();
+      syncDash();
+      const cfg = configManager.get();
+      return res.json({ ok: true, paperRemaining: cfg.paperRemaining, paperLowThreshold: cfg.paperLowThreshold, health: getHealthPayload() });
+    } catch (err) {
+      return fail(res, 400, err.message);
+    }
+  });
   app.get('/api/admin/storage', requireAdmin, (req, res) => res.json({ ok: true, ...storage.getDiskUsage() }));
   app.post('/api/admin/storage/cleanup', requireAdmin, (req, res) => {
     const olderThanDays = Math.max(0, Number(req.body?.olderThanDays) || 0);
@@ -672,11 +726,17 @@ function createApp(options = {}) {
 
 if (require.main === module) {
   const inst = createApp();
+  const pidPath = path.join(inst.configManager.get().dataDir, 'server.pid');
+  const removePid = () => { try { if (fs.existsSync(pidPath)) fs.unlinkSync(pidPath); } catch (_) {} };
   inst.start().then((net) => {
+    try {
+      fs.mkdirSync(path.dirname(pidPath), { recursive: true });
+      fs.writeFileSync(pidPath, String(process.pid), 'utf8');
+    } catch (_) {}
     console.log(`Baan Krob Photo Booth listening on http://localhost:${net.port}`);
     console.log(`Kiosk URL: ${net.kioskUrl} | Admin URL: ${net.adminUrl} | Print mode: ${inst.configManager.get().printMode}`);
   }).catch((err) => { console.error('Failed to start server:', err); process.exit(1); });
-  const shutdown = async () => { try { await inst.close(); } finally { process.exit(0); } };
+  const shutdown = async () => { removePid(); try { await inst.close(); } finally { process.exit(0); } };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }

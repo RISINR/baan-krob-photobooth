@@ -226,7 +226,16 @@ function createStorage({ dataDir, starterFramesDir }) {
     },
     getDiskUsage() {
       const totalBytes = dirSizeBytes(sessionsDir);
-      return { sessionsCount: db.sessions.length, totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)) };
+      let freeDiskMB = null;
+      try {
+        if (typeof fs.statfsSync === 'function') {
+          const st = fs.statfsSync(dataDir);
+          if (st && Number.isFinite(st.bavail) && Number.isFinite(st.bsize)) {
+            freeDiskMB = Math.round((st.bavail * st.bsize) / 1048576);
+          }
+        }
+      } catch (_) {}
+      return { sessionsCount: db.sessions.length, totalBytes, totalMB: Number((totalBytes / 1048576).toFixed(2)), freeDiskMB };
     },
     cleanupSessions(olderThanDays = 0) {
       const days = Math.max(0, Number(olderThanDays) || 0), cutoff = days > 0 ? Date.now() - days * 86400000 : Infinity;

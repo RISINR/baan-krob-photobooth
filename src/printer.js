@@ -61,6 +61,7 @@ try {
   $a6 = $sizes | Where-Object { $_.PaperName -match 'A6|105\\s*[x×]\\s*148' } | Select-Object -First 1
   if (-not $a6) { $a6 = $sizes | Where-Object { $_.Width -ge 395 -and $_.Width -le 430 -and $_.Height -ge 565 -and $_.Height -le 605 } | Select-Object -First 1 }
   if (-not $a6) { $a6 = $sizes | Where-Object { $_.PaperName -match 'Postcard|Hagaki|4\\s*[x×]\\s*6' } | Select-Object -First 1 }
+  if (-not $a6) { $a6 = $sizes | Where-Object { $_.PaperName -match '100\\s*[x×]\\s*150|\\bKG\\b|4x6' } | Select-Object -First 1 }
   if ($a6) { $doc.DefaultPageSettings.PaperSize = $a6 }
   $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
   $doc.add_PrintPage({ param($s, $e)
@@ -72,6 +73,45 @@ try {
   })
   $doc.Print(); $doc.Dispose()
 } finally { $img.Dispose() }`;
+}
+
+const LINUX_MEDIA_PRIORITY = [
+  'A6', 'a6', 'iso_a6', '105x148mm', '100x150mm', '4x6', '4x6.Borderless',
+  'w288h432', 'Postcard', 'Hagaki', 'KG', 'na_index-4x6_4x6in'
+];
+
+function parseCupsPageSizeOptions(lpoptionsOutput) {
+  const line = String(lpoptionsOutput || '').split(/\r?\n/).find((l) => /^PageSize\b/i.test(l));
+  if (!line) return [];
+  const rawChoices = line.replace(/^[^:]*:\s*/, '').trim().split(/\s+/);
+  return rawChoices.map((c) => c.replace(/^\*/, '')).filter(Boolean);
+}
+
+async function detectLinuxMedia(printerName = '') {
+  try {
+    const args = [...(printerName ? ['-p', printerName] : []), '-l'];
+    const { stdout } = await execFileAsync('lpoptions', args);
+    const choices = parseCupsPageSizeOptions(stdout);
+    for (const candidate of LINUX_MEDIA_PRIORITY) {
+      const hit = choices.find((c) => c.toLowerCase() === candidate.toLowerCase());
+      if (hit) return hit;
+    }
+    const regexHit = choices.find((c) => /(?:^a6$|105.*148|100.*150|4x6|postcard|hagaki|^kg$)/i.test(c));
+    if (regexHit) return regexHit;
+  } catch (_) {}
+  return 'A6';
+}
+
+function buildLinuxPrintArgs({ filePath, copies = 1, printerName = '', media = 'A6' }) {
+  const n = Math.max(1, Math.round(Number(copies) || 1));
+  const chosenMedia = String(media || 'A6').trim() || 'A6';
+  return [
+    '-n', String(n),
+    '-o', `media=${chosenMedia}`,
+    '-o', 'fit-to-page',
+    ...(printerName ? ['-d', String(printerName)] : []),
+    path.resolve(String(filePath || ''))
+  ];
 }
 
 async function printWindows({ filePath, copies, printerName }) {
@@ -89,10 +129,11 @@ async function printImage({ filePath, copies = 1, printMode = 'mock', printerNam
   if (!filePath || !fs.existsSync(filePath)) throw new Error(`ไม่พบไฟล์สำหรับพิมพ์: ${filePath}`);
   if (process.platform === 'win32') await printWindows({ filePath, copies: n, printerName });
   else if (process.platform === 'linux' || process.platform === 'darwin') {
-    const args = ['-n', String(n), '-o', 'media=A6', '-o', 'fit-to-page', ...(printerName ? ['-d', printerName] : []), path.resolve(filePath)];
+    const media = await detectLinuxMedia(printerName);
+    const args = buildLinuxPrintArgs({ filePath, copies: n, printerName, media });
     await execFileAsync('lp', args);
   } else throw new Error(`ไม่รองรับการพิมพ์บนระบบปฏิบัติการ: ${process.platform}`);
   return { printed: true, mode: 'live', copies: n, simulated: false, message: `ส่งคำสั่งพิมพ์ ${n} ใบแล้ว` };
 }
 
-module.exports = { printImage, listPrinters, buildWindowsPrintScript };
+module.exports = { printImage, listPrinters, buildWindowsPrintScript, buildLinuxPrintArgs, detectLinuxMedia, parseCupsPageSizeOptions };
