@@ -397,6 +397,8 @@ textarea.inp { min-block-size: 82px; resize: vertical; line-height: 1.45; }
 .brand-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.94rem; }
 .status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+#admin-sound-btn { min-inline-size: 36px; padding-inline: 8px; }
+#admin-sound-btn[aria-pressed="false"] { opacity: 0.62; }
 .icon-inline { width: 15px; height: 15px; flex-shrink: 0; }
 
 /* App Frame */
@@ -517,10 +519,11 @@ textarea.inp { min-block-size: 82px; resize: vertical; line-height: 1.45; }
 
 @media (max-width: 1180px) {
   #event-sub { display: none; }
-  .topbar-main { padding: 6px 12px; gap: 8px; }
-  .brand-line { max-width: 155px; font-size: 0.88rem; }
+  .topbar-main { padding: 6px 10px; gap: 6px; }
+  .brand-line { max-width: 130px; font-size: 0.85rem; }
   .status-row { gap: 4px; flex-wrap: nowrap; }
-  .status-row .pill { font-size: 0.7rem; padding: 0.15rem 0.42rem; }
+  .status-row .pill { font-size: 0.68rem; padding: 0.14rem 0.38rem; }
+  .top-actions { gap: 4px; }
 }
 @media (max-width: 640px) {
   #admin-mode-label { display: none; }
@@ -1065,6 +1068,28 @@ body.pos-compact #tab-control .btn-unlock { min-block-size: 46px; margin: 8px 0 
     color: CanvasText;
   }
   .btn-primary { background: Highlight; color: HighlightText; border-color: Highlight; }
+}
+
+@keyframes adminShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-3px); }
+}
+@keyframes adminPop {
+  0% { transform: scale(0.95); }
+  50% { transform: scale(1.025); }
+  100% { transform: scale(1); }
+}
+.fx-shake {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: adminShake 0.34s ease-out;
+  }
+}
+.fx-pop {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: adminPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
 }
 
 /* 58mm / 80mm POS Thermal Slip Print Layout */

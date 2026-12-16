@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const I18n = window.BoothI18n;
+  const Sfx = window.BoothSfx;
   const $ = (id) => document.getElementById(id);
   let currentSession = null;
 
@@ -58,6 +59,9 @@
       a.setAttribute('download', '');
       a.href = '/api/sessions/' + id + '/download/raw' + i;
       a.textContent = I18n.t('dlRawBtn', { n: i });
+      a.onclick = () => {
+        if (Sfx) { Sfx.unlock(); Sfx.playTap(); Sfx.spawnBurst(a, { glyphs: ['✦', '♥'], count: 5 }); }
+      };
       box.replaceChildren(img, a);
       items.push(box);
     }
@@ -74,12 +78,23 @@
       chk.className = 'dl-lang-check';
       chk.setAttribute('aria-hidden', 'true');
       b.replaceChildren(...(flagSvg ? [flagSvg] : []), lbl, chk);
-      b.onclick = () => { I18n.setLang(l.code); applyLang(); $('dl-lang-modal').classList.add('hidden'); };
+      b.onclick = () => {
+        if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst(b, { glyphs: ['✦', '♥'], count: 5 }); }
+        I18n.setLang(l.code); applyLang(); $('dl-lang-modal').classList.add('hidden');
+      };
       $('dl-lang-grid').appendChild(b);
     });
-    $('dl-lang-btn').onclick = () => $('dl-lang-modal').classList.remove('hidden');
-    $('dl-lang-close').onclick = () => $('dl-lang-modal').classList.add('hidden');
+    $('dl-lang-btn').onclick = () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); } $('dl-lang-modal').classList.remove('hidden'); };
+    $('dl-lang-close').onclick = () => { if (Sfx) Sfx.playTap(); $('dl-lang-modal').classList.add('hidden'); };
     $('dl-lang-modal').onclick = (e) => { if (e.target === $('dl-lang-modal')) $('dl-lang-modal').classList.add('hidden'); };
+    document.querySelector('.dl-head-icon')?.addEventListener('click', (e) => {
+      if (Sfx) {
+        Sfx.unlock();
+        Sfx.playMascotGiggle();
+        Sfx.spawnBurst(e.currentTarget, { glyphs: ['♥', '✦', '♪'], count: 7 });
+        Sfx.pulsePop(e.currentTarget);
+      }
+    });
     applyLang();
     fetch('/api/state').then((r) => r.json()).then((st) => {
       if (st && st.theme) document.documentElement.dataset.theme = st.theme;
@@ -108,12 +123,19 @@
       const id = encodeURIComponent(s.id);
       $('dl-photo-img').src = s.photoUrl || ('/api/sessions/' + id + '/download/photo');
       $('dl-photo-btn').href = '/api/sessions/' + id + '/download/photo';
+      $('dl-photo-btn').onclick = () => {
+        if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('dl-photo-btn'), { glyphs: ['♥', '✦', '★'], count: 8 }); }
+      };
+      $('dl-gif-btn').onclick = () => {
+        if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst($('dl-gif-btn'), { glyphs: ['♪', '✦', '♥'], count: 8 }); }
+      };
       if (navigator.share && navigator.canShare) {
         const sb = $('dl-share-btn');
         sb.classList.remove('hidden');
         let isSharing = false;
         sb.onclick = async () => {
           if (isSharing) return;
+          if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst(sb, { glyphs: ['♥', '✦'], count: 7 }); }
           isSharing = true;
           sb.disabled = true;
           try {

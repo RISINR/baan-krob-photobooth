@@ -100,6 +100,9 @@
         </div>
         <div class="top-actions">
           <button type="button" id="lan-btn" class="btn btn-sm" title="คัดลอกลิงก์ LAN"><span id="lan-text">LAN</span></button>
+          <button type="button" id="admin-sound-btn" class="btn btn-sm" aria-pressed="true" aria-label="เปิด/ปิดเสียงเอฟเฟกต์" title="เปิด/ปิดเสียงเอฟเฟกต์">
+            <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
           <button type="button" id="pos-mode-btn" class="btn btn-sm" aria-pressed="false" title="โหมดเคาน์เตอร์ POS กระชับ (ซ่อนส่วนเสริมเพื่อเปิดรอบไว)">
             <span class="pos-ind" aria-hidden="true"></span>
             <span id="pos-mode-label">POS กระชับ</span>
@@ -606,6 +609,7 @@
       </main>
     </div>
   </div>
+  <script src="/sfx.js"></script>
   <script src="/admin.js"></script>
 </body>
 </html>

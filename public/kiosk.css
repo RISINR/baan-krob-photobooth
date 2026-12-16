@@ -200,9 +200,14 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: clamp(6px, 1dvh, 10px) clamp(12px, 1.8vw, 16px);
+  border: 0;
   border-radius: 999px;
   background: radial-gradient(circle, color-mix(in oklab, var(--accent) 16%, transparent), transparent 72%);
+  cursor: pointer;
+  transition: transform 0.28s var(--ease-spring);
 }
+.mascot-row:hover { transform: scale(1.06); }
+.mascot-row:active { transform: scale(0.95); }
 
 .cam-mascot {
   width: clamp(58px, 9.4dvh, 92px);
@@ -212,6 +217,19 @@ html, body {
   @media (prefers-reduced-motion: no-preference) {
     animation: wiggle 3.4s ease-in-out infinite;
   }
+}
+
+.mascot-row.mascot-happy .cam-mascot {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: mascotHop 0.56s var(--ease-bounce);
+  }
+}
+
+@keyframes mascotHop {
+  0% { transform: translateY(0) scale(1) rotate(0deg); }
+  30% { transform: translateY(-14px) scale(1.12, 0.94) rotate(-6deg); }
+  60% { transform: translateY(2px) scale(0.95, 1.06) rotate(4deg); }
+  100% { transform: translateY(0) scale(1) rotate(0deg); }
 }
 
 .mascot-eyes {
@@ -539,6 +557,7 @@ html, body {
 }
 
 .countdown-box {
+  position: relative;
   position: absolute;
   inset: 0;
   z-index: 15;
@@ -550,6 +569,54 @@ html, body {
   color: #ffffff;
   gap: 8px;
   background: radial-gradient(circle, rgba(0, 0, 0, 0.42) 0%, transparent 56%);
+}
+
+.countdown-ring {
+  position: absolute;
+  width: clamp(130px, 24dvh, 210px);
+  height: clamp(130px, 24dvh, 210px);
+  border-radius: 50%;
+  border: 3px solid rgba(255, 209, 102, 0.72);
+  box-shadow: 0 0 24px rgba(255, 209, 102, 0.28);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.countdown-ring.ring-pulse {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: ringExpand 0.85s ease-out forwards;
+  }
+}
+
+@keyframes ringExpand {
+  0% { transform: scale(0.72); opacity: 0.9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+
+.shot-reaction {
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  z-index: 22;
+  padding: 0.375rem 1.05rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 0.8rem + 0.7dvh, 1.25rem);
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: reactionFloat 0.85s var(--ease-spring) forwards;
+  }
+}
+
+@keyframes reactionFloat {
+  0% { opacity: 0; transform: translate(-50%, 14px) scale(0.72); }
+  25% { opacity: 1; transform: translate(-50%, 0) scale(1.08); }
+  80% { opacity: 1; transform: translate(-50%, -18px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -32px) scale(0.94); }
 }
 
 .countdown-shot {
@@ -843,6 +910,24 @@ html, body {
   flex: 1 1 auto;
   min-height: 0;
 }
+.studio-step-panel.step-enter-next {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: stepSlideNext 0.24s var(--ease-bounce);
+  }
+}
+.studio-step-panel.step-enter-back {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: stepSlideBack 0.24s var(--ease-bounce);
+  }
+}
+@keyframes stepSlideNext {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes stepSlideBack {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: none; }
+}
 
 .studio-block {
   display: flex;
@@ -1000,6 +1085,9 @@ html, body {
   font-size: 0.82rem;
   border-radius: var(--radius-sm);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fxSpringPop 0.32s var(--ease-spring);
+  }
 }
 
 .decorate-grid {
@@ -1101,7 +1189,12 @@ html, body {
   z-index: 1;
 }
 
-.fp-card.selected .fp-check { display: inline-flex; }
+.fp-card.selected .fp-check {
+  display: inline-flex;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fxSpringPop 0.34s var(--ease-spring);
+  }
+}
 
 .fp-thumb {
   width: 100%;
@@ -1819,7 +1912,14 @@ html, body {
   font-size: clamp(0.875rem, 0.75rem + 0.6dvh, 1rem);
   line-height: 1.45;
   font-weight: 500;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: popIn 0.24s var(--ease-bounce) both;
+  }
 }
+.rules-list li:nth-child(2) { animation-delay: 55ms; }
+.rules-list li:nth-child(3) { animation-delay: 110ms; }
+.rules-list li:nth-child(4) { animation-delay: 165ms; }
+.rules-list li:nth-child(5) { animation-delay: 220ms; }
 
 .rules-list li::before {
   content: counter(rules-cnt);

@@ -4,6 +4,8 @@
   const TOKEN_KEY = 'bk_admin_token';
   const MODE_KEY = 'bk_admin_mode';
   const POS_MODE_KEY = 'bk_pos_mode';
+  const ADMIN_SOUND_KEY = 'bk_admin_sound';
+  const Sfx = window.BoothSfx;
   const GALLERY_PAGE_SIZE = 24;
   const PAYMENT_LABELS = { cash: ['เงินสด', 'pay-cash'], transfer: ['โอน', 'pay-transfer'], free: ['ฟรี', 'pay-free'] };
   const PAYMENT_HINT_LABELS = { cash: 'เงินสด', transfer: 'โอน QR', free: 'ฟรี / โปรฯ' };
@@ -38,6 +40,7 @@
   function toast(msg, kind = '') {
     const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = msg;
     $('toast-box').appendChild(el); setTimeout(() => el.remove(), 3200);
+    if (kind === 'err' && Sfx) Sfx.playError();
   }
 
   async function api(url, opts = {}) {
@@ -79,6 +82,16 @@
     if (S.state === 'RESULT' && S.remaining > 0) S.cdTimer = setInterval(() => (--S.remaining > 0 ? renderStatus() : clearInterval(S.cdTimer)), 1000);
   }
 
+  function applyAdminSound(enabled) {
+    const on = enabled !== false;
+    if (Sfx) Sfx.setEnabled(on);
+    try { localStorage.setItem(ADMIN_SOUND_KEY, on ? '1' : '0'); } catch {}
+    const btn = $('admin-sound-btn');
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(on));
+      btn.title = on ? 'ปิดเสียงเอฟเฟกต์' : 'เปิดเสียงเอฟเฟกต์';
+    }
+  }
   function applyAdminMode(mode) {
     const next = mode === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.adminMode = next;
@@ -752,11 +765,11 @@
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
   function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
   async function saveSettings(patch, okMsg) {
-    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); const np = defaultPrice(S.copies); $('unlock-price').value = String(np); syncPaymentFromPrice(np); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
+    try { const r = await api('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(patch) }); applyState(r.settings || patch); const np = defaultPrice(S.copies); $('unlock-price').value = String(np); syncPaymentFromPrice(np); if (Sfx) Sfx.playSparkle(); toast(okMsg || 'บันทึกการตั้งค่าแล้ว', 'ok'); }
     catch (e) { toast(e.message, 'err'); }
   }
   async function doReprint(sessionId) {
-    try { await api('/api/admin/reprint', { method: 'POST', body: JSON.stringify(sessionId ? { sessionId } : {}) }); toast('ส่งคำสั่งพิมพ์ซ้ำ 1 ใบแล้ว', 'ok'); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); loadSessions({ append: false }).catch(() => {}); refreshJobs().catch(() => {}); }
+    try { await api('/api/admin/reprint', { method: 'POST', body: JSON.stringify(sessionId ? { sessionId } : {}) }); if (Sfx) Sfx.playCashRegister(); toast('ส่งคำสั่งพิมพ์ซ้ำ 1 ใบแล้ว', 'ok'); api('/api/admin/dashboard').then(renderDashboard).catch(() => {}); loadSessions({ append: false }).catch(() => {}); refreshJobs().catch(() => {}); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -764,14 +777,15 @@
     $('login-form').addEventListener('submit', async (e) => {
       e.preventDefault(); const pin = $('pin-input').value.trim(); if (!pin) return;
       $('login-btn').disabled = true; $('login-error').classList.add('hidden');
-      try { const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) }); S.token = d.token; safeSessionSet(TOKEN_KEY, d.token); $('pin-input').value = ''; enterApp(); }
-      catch (err) { $('login-error').textContent = err.message; $('login-error').classList.remove('hidden'); }
+      try { const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) }); S.token = d.token; safeSessionSet(TOKEN_KEY, d.token); $('pin-input').value = ''; if (Sfx) Sfx.playUnlock(); enterApp(); }
+      catch (err) { $('login-error').textContent = err.message; $('login-error').classList.remove('hidden'); if (Sfx) { Sfx.playError(); Sfx.pulsePop($('pin-input'), 'fx-shake'); } }
       finally { $('login-btn').disabled = false; }
     });
     document.querySelectorAll('.key-btn').forEach((b) => b.addEventListener('click', () => {
+      if (Sfx) { Sfx.unlock(); Sfx.playTap(); }
       const k = b.dataset.key; if (k === 'clear') $('pin-input').value = ''; else if (k === 'back') $('pin-input').value = $('pin-input').value.slice(0, -1); else if ($('pin-input').value.length < 12) $('pin-input').value += k;
     }));
-    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); } switchTab(b.dataset.tab); }));
     $('ops-alerts')?.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-jump-tab]');
       if (b) switchTab(b.dataset.jumpTab);
@@ -802,24 +816,33 @@
       updatePaper('set', rem);
     });
     $('pos-mode-btn').addEventListener('click', () => {
+      if (Sfx) { Sfx.unlock(); Sfx.playTap(); }
       applyPosMode(!document.body.classList.contains('pos-compact'));
     });
+    $('admin-sound-btn')?.addEventListener('click', () => {
+      const next = $('admin-sound-btn').getAttribute('aria-pressed') !== 'true';
+      applyAdminSound(next);
+      if (next && Sfx) { Sfx.unlock(); Sfx.playSparkle(); }
+    });
     $('admin-mode-btn').addEventListener('click', () => {
+      if (Sfx) { Sfx.unlock(); Sfx.playTap(); }
       applyAdminMode(document.documentElement.dataset.adminMode === 'dark' ? 'light' : 'dark');
     });
     $('logout-btn').addEventListener('click', () => {
+      if (Sfx) Sfx.playStepBack();
       if (S.token) fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.token } }).catch(() => {});
       logout('');
     });
-    $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
-    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => selectCopies(b.dataset.copies)));
-    document.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => setPaymentMethod(b.dataset.pay, { syncPrice: true })));
+    $('lan-btn').addEventListener('click', async () => { if (!S.lanUrl) return; if (Sfx) { Sfx.unlock(); Sfx.playTap(); } try { await navigator.clipboard.writeText(S.lanUrl); toast('คัดลอกลิงก์ LAN แล้ว', 'ok'); } catch { toast(S.lanUrl); } });
+    document.querySelectorAll('[data-copies]').forEach((b) => b.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); Sfx.pulsePop(b); } selectCopies(b.dataset.copies); }));
+    document.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); Sfx.pulsePop(b); } setPaymentMethod(b.dataset.pay, { syncPrice: true }); }));
     $('price-normal-btn').addEventListener('click', () => {
+      if (Sfx) Sfx.playTap();
       const p = defaultPrice(S.copies);
       $('unlock-price').value = String(p);
       syncPaymentFromPrice(p);
     });
-    $('price-free-btn').addEventListener('click', () => setPaymentMethod('free', { syncPrice: true }));
+    $('price-free-btn').addEventListener('click', () => { if (Sfx) Sfx.playTap(); setPaymentMethod('free', { syncPrice: true }); });
     $('unlock-price').addEventListener('input', () => syncPaymentFromPrice($('unlock-price').value));
 
     $('unlock-btn').addEventListener('click', async () => {
@@ -832,6 +855,7 @@
         S.state = d.state || 'UNLOCKED';
         if (d.session) S.activeSession = d.session;
         renderStatus();
+        if (Sfx) { Sfx.unlock(); Sfx.playCashRegister(); Sfx.pulsePop($('unlock-btn')); }
         toast('ปลดล็อกตู้แล้ว', 'ok');
       } catch (e) { toast(e.message, 'err'); api('/api/state').then(applyState).catch(() => {}); }
     });
@@ -1078,6 +1102,7 @@
 
   try { applyAdminMode(localStorage.getItem(MODE_KEY) || 'light'); } catch { applyAdminMode('light'); }
   try { applyPosMode(localStorage.getItem(POS_MODE_KEY) === '1'); } catch { applyPosMode(false); }
+  try { applyAdminSound(localStorage.getItem(ADMIN_SOUND_KEY) !== '0'); } catch { applyAdminSound(true); }
   bindEvents();
   if (S.token) api('/api/admin/verify', { silentAuth: true }).then(enterApp).catch(() => logout(''));
 })();

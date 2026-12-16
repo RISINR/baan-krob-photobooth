@@ -434,7 +434,9 @@
         btn.replaceChildren(createLayoutIconSvg(lid), lbl);
         btn.onclick = () => {
           if (st.layoutId === lid) return;
-          unlockAudio(); tone(560, 0.04, 'sine', 0.08);
+          unlockAudio();
+          if (ctx.Sfx) { ctx.Sfx.playTap(); ctx.Sfx.pulsePop($('studio-canvas')); }
+          else tone(560, 0.04, 'sine', 0.08);
           st.layoutId = lid;
           st.picked = Array(def.photoCount).fill(null);
           st.activeSlot = 0;
@@ -468,12 +470,13 @@
         sBtn.onclick = () => {
           unlockAudio();
           if (filled && st.activeSlot === sIdx) {
-            tone(460, 0.04, 'sine', 0.07);
+            if (ctx.Sfx) ctx.Sfx.playUnpop(); else tone(460, 0.04, 'sine', 0.07);
             st.picked[sIdx] = null;
           } else {
-            tone(540, 0.04, 'sine', 0.07);
+            if (ctx.Sfx) ctx.Sfx.playTap(); else tone(540, 0.04, 'sine', 0.07);
             st.activeSlot = sIdx;
           }
+          if (ctx.Sfx) ctx.Sfx.pulsePop($('studio-canvas'));
           render();
         };
         sb.appendChild(sBtn);
@@ -503,14 +506,29 @@
         }
         btn.replaceChildren(...nodes);
         btn.onclick = () => {
-          unlockAudio(); tone(620, 0.04, 'sine', 0.08);
+          unlockAudio();
+          const wasReady = allSlotsFilled(st);
           const cur = st.picked.indexOf(idx);
           if (cur >= 0) {
+            if (ctx.Sfx) ctx.Sfx.playUnpop(); else tone(460, 0.04, 'sine', 0.07);
             st.picked[cur] = null;
             st.activeSlot = cur;
           } else {
+            const filledBefore = st.picked.filter((v) => isSlotFilled(st, v)).length;
             st.picked[st.activeSlot] = idx;
             st.activeSlot = nextEmptySlot(st, st.activeSlot);
+            const nowReady = allSlotsFilled(st);
+            if (ctx.Sfx) {
+              if (!wasReady && nowReady) ctx.Sfx.playSparkle();
+              else ctx.Sfx.playPop(filledBefore);
+              ctx.Sfx.spawnBurst(btn, { glyphs: ['✦', '♥'], count: 6, spread: 56 });
+            } else {
+              tone(620, 0.04, 'sine', 0.08);
+            }
+          }
+          if (ctx.Sfx) {
+            ctx.Sfx.pulsePop($('studio-canvas'));
+            if (!wasReady && allSlotsFilled(st)) ctx.Sfx.pulsePop($('btn-step-next'), 'fx-wiggle');
           }
           render();
         };
@@ -522,7 +540,14 @@
       if (autoBtn) {
         autoBtn.disabled = ready || !st.shots.length;
         autoBtn.onclick = () => {
-          unlockAudio(); tone(640, 0.05, 'sine', 0.09);
+          unlockAudio();
+          if (ctx.Sfx) {
+            ctx.Sfx.playSparkle();
+            ctx.Sfx.spawnBurst(autoBtn, { glyphs: ['✦', '★'], count: 7 });
+            ctx.Sfx.pulsePop($('studio-canvas'));
+          } else {
+            tone(640, 0.05, 'sine', 0.09);
+          }
           autoFillEmptySlots(ctx);
           render();
         };
@@ -533,7 +558,9 @@
         const anyFilled = st.picked.some((v) => isSlotFilled(st, v));
         clearBtn.disabled = !anyFilled;
         clearBtn.onclick = () => {
-          unlockAudio(); tone(440, 0.04, 'sine', 0.07);
+          unlockAudio();
+          if (ctx.Sfx) { ctx.Sfx.playUnpop(); ctx.Sfx.pulsePop($('studio-canvas')); }
+          else tone(440, 0.04, 'sine', 0.07);
           st.picked = Array(count).fill(null);
           st.activeSlot = 0;
           render();
@@ -550,7 +577,8 @@
         nextBtn.disabled = !ready;
         nextBtn.onclick = () => {
           if (!allSlotsFilled(st)) return;
-          unlockAudio(); tone(700, 0.05, 'triangle', 0.1);
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playStepForward(); else tone(700, 0.05, 'triangle', 0.1);
           goToStep('decorate');
         };
       }
@@ -610,7 +638,14 @@
         name.textContent = f.name || 'Frame';
         btn.replaceChildren(check, thumb, name);
         btn.onclick = () => {
-          unlockAudio(); tone(560, 0.04, 'sine', 0.08);
+          unlockAudio();
+          if (ctx.Sfx) {
+            ctx.Sfx.playSparkle();
+            ctx.Sfx.spawnBurst(btn, { glyphs: ['✦', '♥'], count: 6, spread: 54 });
+            ctx.Sfx.pulsePop($('studio-canvas'));
+          } else {
+            tone(560, 0.04, 'sine', 0.08);
+          }
           st.frameId = f.id;
           if (f.layout && getPhotoCount(f.layout) === curCount) {
             st.layoutId = f.layout;
@@ -622,7 +657,7 @@
 
       const fr = $('filter-row');
       fr.replaceChildren();
-      FILTERS.forEach((f) => {
+      FILTERS.forEach((f, fIdx) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'btn filter-btn' + (f.id === st.filterId ? ' selected' : '');
@@ -635,7 +670,13 @@
         lbl.textContent = I18n.t(f.key);
         b.replaceChildren(swatch, lbl);
         b.onclick = () => {
-          unlockAudio(); tone(600, 0.04, 'sine', 0.08);
+          unlockAudio();
+          if (ctx.Sfx) {
+            ctx.Sfx.playPop(fIdx);
+            ctx.Sfx.pulsePop($('studio-canvas'));
+          } else {
+            tone(600, 0.04, 'sine', 0.08);
+          }
           st.filterId = f.id;
           render();
         };
@@ -645,7 +686,8 @@
       const backBtn = $('btn-step-back');
       if (backBtn) {
         backBtn.onclick = () => {
-          unlockAudio(); tone(480, 0.04, 'sine', 0.07);
+          unlockAudio();
+          if (ctx.Sfx) ctx.Sfx.playStepBack(); else tone(480, 0.04, 'sine', 0.07);
           goToStep('pick');
         };
       }
@@ -734,6 +776,7 @@
 
   function goToStep(idxOrId) {
     if (!bridge) return;
+    const prevIdx = stepIndex;
     const targetIdx = typeof idxOrId === 'number'
       ? idxOrId
       : STEPS.findIndex((s) => s.id === idxOrId);
@@ -742,6 +785,10 @@
     const step = STEPS[stepIndex];
     if (step && typeof step.onEnter === 'function') step.onEnter(bridge);
     render();
+    const panel = bridge.$(stepIndex === 0 ? 'pick-section' : 'decorate-section');
+    if (panel && bridge.Sfx && prevIdx !== stepIndex) {
+      bridge.Sfx.pulsePop(panel, stepIndex > prevIdx ? 'step-enter-next' : 'step-enter-back');
+    }
     startCurrentStepTimer();
   }
 

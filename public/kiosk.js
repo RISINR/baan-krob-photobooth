@@ -2,6 +2,8 @@
   'use strict';
   const I18n = window.BoothI18n;
   const Studio = window.BoothStudio;
+  const Sfx = window.BoothSfx;
+  const SHOT_REACTIONS = ['✦ CUTE!', '♥ NICE!', '★ SPARK!', '♪ YAY!', '✦ SWEET!', '♥ PERFECT!'];
   const isDemoParam = new URLSearchParams(location.search).get('demo') === '1';
   const FILTERS = Studio.FILTERS;
   const $ = (id) => document.getElementById(id);
@@ -23,8 +25,8 @@
   };
   const CAM_RES = { sd: [960, 540], hd: [1280, 720], fhd: [1920, 1080] };
 
-  let actx = null;
   function clearAudioTimers() {
+    if (Sfx) Sfx.cancelAll();
     while (st.audioTimers.length) clearTimeout(st.audioTimers.pop());
   }
   function parseFlagSvg(svgStr) {
@@ -36,33 +38,15 @@
     } catch (_e) { return null; }
   }
   function unlockAudio() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    if (!actx) try { actx = new AC(); } catch (_e) { return null; }
-    if (actx.state === 'suspended') actx.resume().catch(() => {});
-    return actx;
+    return Sfx ? Sfx.unlock() : null;
   }
   function tone(freq, dur, type, vol) {
-    if (!st.cfg.soundEnabled) return;
-    const c = unlockAudio();
-    if (!c || c.state === 'suspended') return;
-    const o = c.createOscillator(), g = c.createGain(), now = c.currentTime;
-    o.type = type || 'triangle'; o.frequency.setValueAtTime(freq, now);
-    g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(vol || 0.2, now + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    o.connect(g); g.connect(c.destination); o.start(now); o.stop(now + dur + 0.02);
+    if (!st.cfg.soundEnabled || !Sfx) return;
+    Sfx.setEnabled(true);
+    Sfx.tone(freq, dur, type, vol);
   }
-  const playShutter = () => {
-    if (!st.cfg.soundEnabled) return;
-    tone(1200, 0.05, 'square', 0.16);
-    st.audioTimers.push(setTimeout(() => tone(420, 0.05, 'sine', 0.12), 40));
-  };
-  const playChime = () => {
-    if (!st.cfg.soundEnabled) return;
-    [523, 659, 784, 1046].forEach((f, i) => {
-      st.audioTimers.push(setTimeout(() => tone(f, 0.25, 'triangle', 0.16), i * 80));
-    });
-  };
+  const playShutter = () => { if (st.cfg.soundEnabled && Sfx) Sfx.playShutter(); };
+  const playChime = () => { if (st.cfg.soundEnabled && Sfx) Sfx.playFanfare(); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const frameUrl = (f) => (f && (f.url || (f.filename ? '/media/frames/' + encodeURIComponent(f.filename) : ''))) || '';
   const curFrame = () => st.frames.find((f) => f.id === st.frameId) || st.frames.find((f) => f.layout === st.layoutId) || null;
@@ -510,7 +494,9 @@
             if (st.runId !== runId) return;
             const numEl = $('countdown-num'); numEl.textContent = String(c);
             numEl.style.animation = 'none'; void numEl.offsetWidth; numEl.style.animation = '';
-            tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22);
+            const ringEl = $('countdown-ring');
+            if (ringEl) { ringEl.classList.remove('ring-pulse'); void ringEl.offsetWidth; ringEl.classList.add('ring-pulse'); }
+            if (Sfx) Sfx.playCountdown(c); else tone(c === 1 ? 880 : 580, 0.12, 'triangle', 0.22);
             await sleep(1000);
           }
         } finally {
@@ -522,6 +508,8 @@
 
         $('countdown-box').classList.add('hidden'); playShutter();
         if (st.cfg.flashEnabled !== false) { $('cam-flash').classList.remove('on'); void $('cam-flash').offsetWidth; $('cam-flash').classList.add('on'); }
+        const camWrap = document.querySelector('#stage-capture .cam-wrap');
+        if (Sfx && camWrap) Sfx.showShotReaction(camWrap, SHOT_REACTIONS[i % SHOT_REACTIONS.length]);
         const [shot, finalClip] = await Promise.all([snapShot(), snapClipFrame()]);
         if (st.runId !== runId) { URL.revokeObjectURL(shot.url); return; }
         if (finalClip) clipFrames.push(finalClip);
@@ -582,6 +570,7 @@
       $('processing-overlay').classList.add('hidden');
       st.isSubmitting = false;
       st.lastSession = data.session; playChime();
+      if (Sfx) Sfx.celebrate();
       enterResultStage(data.session, data.printResult, data.autoLockSeconds);
     } catch (err) {
       st.isSubmitting = false;
@@ -594,6 +583,7 @@
     st,
     $,
     I18n,
+    Sfx,
     unlockAudio,
     tone,
     frameUrl,
@@ -655,6 +645,7 @@
     if (!same || st.stage === 'STANDBY' || st.stage === 'RESULT') {
       st.runId += 1; st.isCapturing = false; st.isSubmitting = false; st.retakeUsed = false;
       st.filterId = st.cfg.defaultFilter || 'natural';
+      if (Sfx && st.cfg.soundEnabled !== false) Sfx.playUnlock();
       clearShots(); enterCaptureStage();
     }
   }
@@ -663,6 +654,7 @@
     if (d.theme === 'darkroom' || d.theme === 'gallery' || d.theme === 'zine') document.documentElement.dataset.theme = d.theme;
     if (d.captureMode) st.captureMode = d.captureMode;
     Object.keys(st.cfg).forEach((k) => { if (d[k] !== undefined) st.cfg[k] = d[k]; });
+    if (Sfx) Sfx.setEnabled(st.cfg.soundEnabled !== false);
     document.documentElement.dataset.anim = st.cfg.animationsEnabled === false ? 'off' : 'on';
     $('cam-video').style.transform = st.cfg.cameraMirror === false ? 'none' : 'scaleX(-1)';
     try { if (d.defaultLang && !localStorage.getItem('booth_lang')) I18n.setLang(d.defaultLang); } catch (_e) {}
@@ -789,6 +781,7 @@
       if (!res.ok || !data.ok || !data.token) {
         $('setup-pin-err').textContent = data.error || 'รหัส PIN ไม่ถูกต้อง';
         $('setup-pin-err').classList.remove('hidden');
+        if (Sfx) { Sfx.playError(); Sfx.pulsePop($('setup-pin-display'), 'fx-shake'); }
         pinBuffer = '';
         renderPinDisplay();
         return;
@@ -1009,6 +1002,7 @@
         return;
       }
       if (data.settings) applyState(data.settings);
+      if (Sfx) Sfx.playSparkle();
       setSetupStatus('✓ บันทึกแล้วและใช้งานทันที', false);
     } catch (_e) {
       setSetupStatus('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ', true);
@@ -1028,17 +1022,34 @@
     chk.setAttribute('aria-hidden', 'true');
     chk.textContent = '✓';
     b.replaceChildren(...(flagSvg ? [flagSvg] : []), labelSpan, chk);
-    b.onclick = () => { I18n.setLang(l.code); applyTranslations(); $('lang-modal').classList.add('hidden'); };
+    b.onclick = () => {
+      if (Sfx) { Sfx.unlock(); Sfx.playSparkle(); Sfx.spawnBurst(b, { glyphs: ['✦', '♥'], count: 6 }); }
+      I18n.setLang(l.code); applyTranslations(); $('lang-modal').classList.add('hidden');
+    };
     $('lang-grid').appendChild(b);
   });
-  $('btn-lang').onclick = () => { renderLangButtons(); $('lang-modal').classList.remove('hidden'); };
-  $('btn-lang-close').onclick = () => $('lang-modal').classList.add('hidden');
+  $('btn-lang').onclick = () => { if (Sfx) { Sfx.unlock(); Sfx.playTap(); } renderLangButtons(); $('lang-modal').classList.remove('hidden'); };
+  $('btn-lang-close').onclick = () => { if (Sfx) Sfx.playTap(); $('lang-modal').classList.add('hidden'); };
   $('lang-modal').onclick = (e) => { if (e.target === $('lang-modal')) $('lang-modal').classList.add('hidden'); };
+  $('standby-mascot')?.addEventListener('click', () => {
+    const m = $('standby-mascot');
+    if (Sfx) {
+      Sfx.unlock();
+      Sfx.playMascotGiggle();
+      Sfx.spawnBurst(m, { glyphs: ['♥', '✦', '♪'], count: 8, spread: 78 });
+    }
+    m.classList.remove('mascot-happy');
+    void m.offsetWidth;
+    m.classList.add('mascot-happy');
+    clearTimeout(m._happyTimer);
+    m._happyTimer = setTimeout(() => m.classList.remove('mascot-happy'), 600);
+  });
   $('secret-hotspot').addEventListener('click', onSecretTap);
   $('standby-shop').addEventListener('click', onSecretTap);
   $('setup-pin-keypad').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-key]');
     if (!btn) return;
+    if (Sfx) { Sfx.unlock(); Sfx.playTap(); }
     const k = btn.dataset.key;
     if (k === 'clear') pinBuffer = '';
     else if (k === 'back') pinBuffer = pinBuffer.slice(0, -1);
@@ -1077,15 +1088,26 @@
   $('setup-close-btn').onclick = closeBoothSetupModal;
   $('booth-setup-modal').onclick = (e) => { if (e.target === $('booth-setup-modal')) closeBoothSetupModal(); };
 
-  $('btn-rules-ok').onclick = () => { unlockAudio(); tone(620, 0.04, 'sine', 0.08); confirmRulesModal(); };
-  $('btn-retry-cam').onclick = () => { st.demo = false; startCamera(); };
-  $('btn-demo-cam').onclick = () => { st.demo = true; startCamera(); };
-  $('btn-start-shoot').onclick = runCaptureSequence;
-  $('btn-retake').onclick = () => { st.retakeUsed = true; clearShots(); enterCaptureStage({ skipRules: true }); };
-  $('btn-confirm-complete').onclick = submitComplete;
-  $('tab-photo').onclick = () => { $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary'); $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden'); };
-  $('tab-gif').onclick = () => { $('tab-gif').classList.add('btn-primary'); $('tab-photo').classList.remove('btn-primary'); $('result-gif').classList.remove('hidden'); $('result-photo').classList.add('hidden'); };
+  $('btn-rules-ok').onclick = () => {
+    if (Sfx) { Sfx.unlock(); Sfx.playStepForward(); Sfx.spawnBurst($('btn-rules-ok'), { glyphs: ['✦', '★'], count: 7 }); }
+    else { unlockAudio(); tone(620, 0.04, 'sine', 0.08); }
+    confirmRulesModal();
+  };
+  $('btn-retry-cam').onclick = () => { if (Sfx) Sfx.playTap(); st.demo = false; startCamera(); };
+  $('btn-demo-cam').onclick = () => { if (Sfx) Sfx.playTap(); st.demo = true; startCamera(); };
+  $('btn-start-shoot').onclick = () => { if (Sfx) { Sfx.unlock(); Sfx.playStepForward(); } runCaptureSequence(); };
+  $('btn-retake').onclick = () => { if (Sfx) Sfx.playUnpop(); st.retakeUsed = true; clearShots(); enterCaptureStage({ skipRules: true }); };
+  $('btn-confirm-complete').onclick = () => { if (Sfx) { Sfx.unlock(); Sfx.playStepForward(); } submitComplete(); };
+  $('tab-photo').onclick = () => {
+    if (Sfx) { Sfx.playTap(); Sfx.pulsePop($('result-photo')); }
+    $('tab-photo').classList.add('btn-primary'); $('tab-gif').classList.remove('btn-primary'); $('result-photo').classList.remove('hidden'); $('result-gif').classList.add('hidden');
+  };
+  $('tab-gif').onclick = () => {
+    if (Sfx) { Sfx.playSparkle(); Sfx.pulsePop($('result-gif')); }
+    $('tab-gif').classList.add('btn-primary'); $('tab-photo').classList.remove('btn-primary'); $('result-gif').classList.remove('hidden'); $('result-photo').classList.add('hidden');
+  };
   $('btn-finish').onclick = async () => {
+    if (Sfx) { Sfx.unlock(); Sfx.playStepBack(); }
     const id = (st.lastSession && st.lastSession.id) || (st.session && st.session.id);
     if (id) try { await fetch('/api/sessions/' + encodeURIComponent(id) + '/finish', { method: 'POST' }); } catch (_e) {}
     enterStandby();

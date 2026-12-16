@@ -34,8 +34,10 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .dl-head,
   .dl-card {
-    animation: popIn 0.24s ease-out;
+    animation: popIn 0.26s var(--ease-bounce) both;
   }
+  .dl-content .dl-card:nth-of-type(2) { animation-delay: 70ms; }
+  .dl-content .dl-card:nth-of-type(3) { animation-delay: 140ms; }
 }
 
 .dl-head-top {
@@ -55,8 +57,12 @@ body {
 .dl-head-icon {
   flex-shrink: 0;
   color: var(--ink);
+  cursor: pointer;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.16));
+  transition: transform 0.24s var(--ease-spring);
 }
+.dl-head-icon:hover { transform: scale(1.1) rotate(-4deg); }
+.dl-head-icon:active { transform: scale(0.92); }
 
 .dl-head h1 {
   margin: 0;
