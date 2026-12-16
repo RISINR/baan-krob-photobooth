@@ -14,7 +14,7 @@ const DEFAULT_CONFIG = {
   gifEnabled: true, gifDelayMs: 650, gifWidth: 400, stampDate: true,
   boothRulesText: '', rulesTimeoutSeconds: 20, captureReadySeconds: 30, studioPickSeconds: 60, studioDecorateSeconds: 60,
   defaultCopies: 1, autoLockSeconds: 45, idleTimeoutSeconds: 180,
-  wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: '',
+  wifiSsid: '', wifiPassword: '', printMode: 'mock', printerName: '', receiptWidthMm: 80,
   paperRemaining: 100, paperLowThreshold: 20, diskWarnMB: 500
 };
 const KEYS = Object.keys(DEFAULT_CONFIG);
@@ -22,7 +22,7 @@ const ENUM_RULES = {
   printMode: ['mock', 'live'], theme: ['darkroom', 'gallery', 'zine'],
   defaultLang: ['th', 'en', 'zh', 'lo'], captureMode: ['6-pick-4', '4-direct'],
   cameraQuality: ['sd', 'hd', 'fhd'], defaultFilter: ['natural', 'soft-glow', 'zine-bw', 'vintage'],
-  gifWidth: [320, 400, 540], defaultCopies: [0, 1, 2]
+  gifWidth: [320, 400, 540], defaultCopies: [0, 1, 2], receiptWidthMm: [58, 80]
 };
 const RANGE_RULES = {
   port: [1024, 65535, 'int'], countdownSeconds: [2, 5, 'int'], shotDelayMs: [300, 2500, 'int'],

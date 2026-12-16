@@ -9,6 +9,7 @@
 </head>
 <body>
   <div id="toast-box" class="toast-box" aria-live="polite"></div>
+  <div id="thermal-print-root" class="thermal-print-root" aria-hidden="true"></div>
 
   <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-backdrop" data-close="confirm-modal"></div>
@@ -43,6 +44,7 @@
       <div class="sm-foot">
         <a id="sm-dl-photo" class="btn" href="#" download>ดาวน์โหลด A6</a>
         <a id="sm-dl-gif" class="btn" href="#" download>ดาวน์โหลด GIF</a>
+        <button type="button" id="sm-print-slip" class="btn">พิมพ์สลิป QR</button>
         <button type="button" id="sm-reprint" class="btn btn-primary">พิมพ์ซ้ำ 1 ใบ</button>
       </div>
     </div>
@@ -215,7 +217,8 @@
             </button>
             <p id="unlock-hint" class="muted sm center" style="margin:0 0 12px">พร้อมปลดล็อกสำหรับรอบถัดไป</p>
 
-            <div class="grid-2">
+            <div class="ctrl-sub-actions">
+              <button type="button" id="print-latest-slip-btn" class="btn">พิมพ์สลิป QR ล่าสุด</button>
               <button type="button" id="reprint-latest-btn" class="btn">ปริ้นท์ซ้ำใบล่าสุด</button>
               <button type="button" id="reset-btn" class="btn btn-danger"><span>รีเซ็ตหน้าจอตู้</span><kbd class="kbd-hint">Alt+R</kbd></button>
             </div>
@@ -262,6 +265,43 @@
             </div>
             <div class="table-wrap"><table class="data-table"><thead><tr><th>วันที่</th><th>รอบ</th><th>ชำระ</th><th>พิมพ์</th><th>รายรับ</th><th>ต้นทุน</th><th>กำไร</th></tr></thead><tbody id="an-table"></tbody></table></div>
           </div>
+
+          <div id="shift-panel" class="panel">
+            <div class="p-head">
+              <h2>สรุปยอดปิดกะ POS (Z-Report)</h2>
+              <span id="sh-open-since" class="pill tnum">กะปัจจุบัน</span>
+            </div>
+            <div class="shift-summary-grid">
+              <div class="stat-box"><span class="muted sm">รอบในกะนี้</span><strong id="sh-sessions" class="tnum">0</strong></div>
+              <div class="stat-box"><span class="muted sm">เงินสด (Cash)</span><strong id="sh-cash" class="tnum">0฿</strong></div>
+              <div class="stat-box"><span class="muted sm">โอน QR</span><strong id="sh-transfer" class="tnum">0฿</strong></div>
+              <div class="stat-box"><span class="muted sm">ฟรี / กำไรสุทธิ</span><strong id="sh-profit" class="tnum" style="color:var(--p-ok)">0฿</strong><span id="sh-free" class="muted sm tnum">ฟรี 0 รอบ</span></div>
+            </div>
+            <div class="grid-2 mt-sm">
+              <div>
+                <label class="lbl" for="shift-opening-cash">เงินทอนเปิดกะ (บาท)</label>
+                <input id="shift-opening-cash" class="inp tnum" type="number" min="0" max="1000000" value="0" />
+              </div>
+              <div>
+                <label class="lbl" for="shift-actual-cash">เงินสดนับจริงในลิ้นชัก (ถ้ามี)</label>
+                <input id="shift-actual-cash" class="inp tnum" type="number" min="0" max="1000000" placeholder="เว้นว่างถ้ายังไม่นับ" />
+              </div>
+            </div>
+            <div class="mt-sm">
+              <label class="lbl" for="shift-note">หมายเหตุปิดกะ</label>
+              <input id="shift-note" class="inp" type="text" maxlength="200" placeholder="เช่น กะเช้า-บ่าย / ส่งต่อพนักงาน..." />
+            </div>
+            <div id="shift-diff-preview" class="shift-diff-pill mt-sm">ยอดเงินสดที่ควรมี: 0฿</div>
+            <div class="ctrl-sub-actions mt-sm">
+              <button type="button" id="shift-close-btn" class="btn btn-primary">ปิดกะและบันทึก Z-Report</button>
+              <button type="button" id="shift-print-btn" class="btn">พิมพ์ Z-Report</button>
+              <button type="button" id="shift-copy-btn" class="btn">คัดลอกสรุปส่งแชท</button>
+            </div>
+            <div class="mt-sm">
+              <label class="lbl">ประวัติปิดกะล่าสุด</label>
+              <div id="shifts-history-list" class="stack-sm"></div>
+            </div>
+          </div>
         </section>
 
         <section id="tab-printer" class="tab-pane hidden">
@@ -277,6 +317,11 @@
             <div class="row-gap mb-sm">
               <select id="printer-select" class="inp"></select>
               <button type="button" id="refresh-printers-btn" class="btn">รีเฟรชรายชื่อ</button>
+            </div>
+            <label class="lbl">ขนาดสลิปเครื่อง POS (Thermal Slip / Z-Report)</label>
+            <div class="seg-track seg-2 mb-sm">
+              <button type="button" id="receipt-w-58" class="seg-btn" data-receipt-w="58">58 mm (สลิปเล็ก)</button>
+              <button type="button" id="receipt-w-80" class="seg-btn active" data-receipt-w="80">80 mm (มาตรฐาน)</button>
             </div>
             <div class="grid-2">
               <button type="button" id="save-printer-btn" class="btn btn-primary">บันทึกเครื่องพิมพ์</button>

@@ -1191,3 +1191,57 @@ body.pos-compact #tab-control .btn-unlock { min-height: 48px; margin: 10px 0 8px
 }
 .toast.ok { background: var(--p-brand); border-color: var(--p-brand-hover); color: var(--p-brand-ink); }
 .toast.err { background: var(--p-err); border-color: var(--p-err-hover); color: #ffffff; }
+
+/* POS 3-Action Row & Shift Z-Report */
+.ctrl-sub-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 720px) { .ctrl-sub-actions { grid-template-columns: 1fr 1fr; } .ctrl-sub-actions > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 440px) { .ctrl-sub-actions { grid-template-columns: 1fr; } }
+
+.shift-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 720px) { .shift-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.shift-diff-pill {
+  padding: 9px 12px; border-radius: var(--p-r-ctrl); border: 1px solid var(--p-border);
+  background: var(--p-surface-sub); font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.shift-diff-pill.is-ok { background: var(--p-ok-bg); border-color: var(--p-ok-border); color: var(--p-ok); }
+.shift-diff-pill.is-warn { background: var(--p-warn-bg); border-color: var(--p-warn-border); color: var(--p-warn); }
+
+/* 58mm / 80mm POS Thermal Slip Print Layout */
+.thermal-print-root { display: none; }
+
+@media print {
+  @page { margin: 2mm; }
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  #admin-app, #login-screen, #confirm-modal, #session-modal, #toast-box, .modal {
+    display: none !important;
+  }
+  #thermal-print-root {
+    display: block !important;
+    width: 74mm;
+    margin: 0 auto;
+    padding: 2mm;
+    color: #000000;
+    background: #ffffff;
+    font-family: 'IBM Plex Sans Thai', 'Courier New', monospace;
+    font-size: 11px;
+    line-height: 1.38;
+  }
+  #thermal-print-root[data-width="58"] {
+    width: 54mm;
+    font-size: 10px;
+  }
+  .th-center { text-align: center; }
+  .th-title { font-size: 14px; font-weight: 700; margin: 0 0 2px; }
+  .th-sub { font-size: 10px; margin: 0 0 4px; }
+  .th-hr { border: 0; border-top: 1px dashed #000000; margin: 5px 0; }
+  .th-row { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .th-row strong { font-weight: 700; }
+  .th-qr { display: block; width: 34mm; height: 34mm; margin: 6px auto 4px; image-rendering: pixelated; }
+  #thermal-print-root[data-width="58"] .th-qr { width: 28mm; height: 28mm; }
+  .th-foot { text-align: center; font-size: 9.5px; margin-top: 4px; }
+}

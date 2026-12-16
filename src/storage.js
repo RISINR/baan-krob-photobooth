@@ -21,7 +21,7 @@ const STARTER_SEED_VERSION = 5;
 const PAYMENT_METHODS = new Set(['cash', 'transfer', 'free']);
 const resolvePaymentMethod = (pm, revenue) => (PAYMENT_METHODS.has(pm) ? pm : (Number(revenue) === 0 ? 'free' : 'cash'));
 const emptyTotals = () => ({ sessionsCount: 0, printsCount: 0, revenue: 0, cost: 0, profit: 0 });
-const emptyDb = () => ({ frames: [], starterSeedVersion: 0, sessions: [], ledger: [], peers: [], printJobs: [], daily: {}, totals: emptyTotals() });
+const emptyDb = () => ({ frames: [], starterSeedVersion: 0, sessions: [], ledger: [], peers: [], printJobs: [], shifts: [], daily: {}, totals: emptyTotals() });
 const getLocalDateString = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function toLedgerEntry(s) {
@@ -73,6 +73,7 @@ function createStorage({ dataDir, starterFramesDir }) {
         sessions, ledger: ledger.slice(0, 10000),
         peers: Array.isArray(p.peers) ? p.peers : [],
         printJobs: Array.isArray(p.printJobs) ? p.printJobs.slice(0, 100) : [],
+        shifts: Array.isArray(p.shifts) ? p.shifts.slice(0, 500) : [],
         daily: p.daily && typeof p.daily === 'object' ? p.daily : {},
         totals: { ...emptyTotals(), ...(p.totals || {}), sessionsCount: Number(p.totals?.sessionsCount) || 0, printsCount: Number(p.totals?.printsCount) || 0, revenue: Number(p.totals?.revenue) || 0, cost: Number(p.totals?.cost) || 0, profit: Number(p.totals?.profit) || 0 }
       };
@@ -277,7 +278,75 @@ function createStorage({ dataDir, starterFramesDir }) {
       save(); return entry;
     },
     getPrintJobs: (limit = 50) => db.printJobs.slice(0, Math.max(1, Number(limit) || 50)),
-    getPrintJobById: (id) => db.printJobs.find((j) => j.id === id) || null
+    getPrintJobById: (id) => db.printJobs.find((j) => j.id === id) || null,
+    getCurrentShiftSummary() {
+      const lastShift = db.shifts[0] || null;
+      const lastClosedAt = lastShift?.closedAt || null;
+      const now = new Date();
+      const startOfDayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString();
+      const openedAt = lastClosedAt || startOfDayIso;
+      const cutoffMs = Date.parse(openedAt) || 0;
+      const stopIdx = lastShift?.lastSessionId ? db.ledger.findIndex((r) => r.id === lastShift.lastSessionId) : -1;
+      const slice = stopIdx >= 0 ? db.ledger.slice(0, stopIdx) : db.ledger;
+      const byPayment = {
+        cash: { count: 0, revenue: 0 },
+        transfer: { count: 0, revenue: 0 },
+        free: { count: 0, revenue: 0 }
+      };
+      const summary = emptyTotals();
+      let newestIncludedId = null;
+      for (const r of slice) {
+        if (stopIdx < 0) {
+          const ts = Date.parse(r.createdAt || '');
+          if (Number.isNaN(ts)) continue;
+          if (lastClosedAt ? ts <= cutoffMs : ts < cutoffMs) continue;
+        }
+        if (!newestIncludedId) newestIncludedId = r.id;
+        const rev = Number(r.revenue) || 0;
+        const cost = Number(r.cost) || 0;
+        const prof = r.profit !== undefined ? Number(r.profit) : rev - cost;
+        const pm = resolvePaymentMethod(r.paymentMethod, rev);
+        summary.sessionsCount += 1;
+        summary.printsCount += Number(r.printCount) || 0;
+        summary.revenue += rev;
+        summary.cost += cost;
+        summary.profit += prof;
+        byPayment[pm].count += 1;
+        byPayment[pm].revenue += rev;
+      }
+      return { openedAt, ...summary, byPayment, lastSessionId: newestIncludedId || lastShift?.lastSessionId || null };
+    },
+    closeShift({ openingCash = 0, actualCash = null, note = '' } = {}) {
+      const current = this.getCurrentShiftSummary();
+      const nowIso = new Date().toISOString();
+      const openVal = Math.max(0, Math.round(Number(openingCash) || 0));
+      const expectedCash = openVal + current.byPayment.cash.revenue;
+      const hasActual = actualCash !== null && actualCash !== undefined && actualCash !== '';
+      const actualVal = hasActual ? Math.max(0, Math.round(Number(actualCash))) : null;
+      const cashDiff = actualVal !== null ? actualVal - expectedCash : null;
+      const shift = {
+        id: `shift-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        openedAt: current.openedAt,
+        closedAt: nowIso,
+        lastSessionId: current.lastSessionId || null,
+        openingCash: openVal,
+        expectedCash,
+        actualCash: actualVal,
+        cashDiff,
+        sessionsCount: current.sessionsCount,
+        printsCount: current.printsCount,
+        revenue: current.revenue,
+        cost: current.cost,
+        profit: current.profit,
+        byPayment: current.byPayment,
+        note: String(note || '').trim().slice(0, 200)
+      };
+      db.shifts.unshift(shift);
+      if (db.shifts.length > 500) db.shifts.length = 500;
+      save();
+      return shift;
+    },
+    getShifts: (limit = 30) => db.shifts.slice(0, Math.max(1, Number(limit) || 30))
   };
 }
 

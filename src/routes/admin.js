@@ -151,6 +151,29 @@ function mountAdminRoutes(app, ctx) {
     res.type('text/csv; charset=utf-8').send('\uFEFF' + lines.join('\r\n'));
   });
 
+  app.get('/api/admin/shifts', requireAdmin, (req, res) => {
+    res.json({ ok: true, current: storage.getCurrentShiftSummary(), shifts: storage.getShifts(req.query.limit) });
+  });
+  app.post('/api/admin/shifts/close', requireAdmin, (req, res) => {
+    const rawOpen = req.body?.openingCash;
+    const openVal = rawOpen !== undefined && rawOpen !== '' && rawOpen !== null ? Number(rawOpen) : 0;
+    if (!Number.isFinite(openVal) || openVal < 0 || openVal > 1000000) {
+      return fail(res, 400, 'เงินทอนเปิดกะต้องเป็นตัวเลข 0–1000000');
+    }
+    const rawActual = req.body?.actualCash;
+    let actualVal = null;
+    if (rawActual !== undefined && rawActual !== '' && rawActual !== null) {
+      const n = Number(rawActual);
+      if (!Number.isFinite(n) || n < 0 || n > 1000000) {
+        return fail(res, 400, 'ยอดเงินสดนับจริงต้องเป็นตัวเลข 0–1000000');
+      }
+      actualVal = n;
+    }
+    const shift = storage.closeShift({ openingCash: openVal, actualCash: actualVal, note: req.body?.note });
+    syncDash();
+    return res.status(201).json({ ok: true, shift, current: storage.getCurrentShiftSummary(), shifts: storage.getShifts(30) });
+  });
+
   const callPeer = async (peer, endpoint, method = 'GET', body = null) => {
     const res = await fetch(`${peer.url}${endpoint}`, {
       method,

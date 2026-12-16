@@ -21,7 +21,7 @@
 
   const S = {
     token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
-    kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, health: null, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
+    kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, health: null, shifts: [], currentShift: null, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
     frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
@@ -60,7 +60,7 @@
     if (typeof p.remainingSeconds === 'number') S.remaining = p.remainingSeconds;
     if (typeof p.kioskCount === 'number') S.kioskCount = p.kioskCount;
     if (p.lanUrl) S.lanUrl = `${p.lanUrl.replace(/\/$/, '')}/admin`;
-    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'boothId', 'pairingCode', 'paperRemaining', 'paperLowThreshold', 'diskWarnMB'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
+    [...CFG_TEXT, ...CFG_NUM, ...CFG_BOOL, 'printMode', 'printerName', 'receiptWidthMm', 'boothId', 'pairingCode', 'paperRemaining', 'paperLowThreshold', 'diskWarnMB'].forEach((k) => { if (p[k] !== undefined) S.cfg[k] = p[k]; });
     if (S.health) {
       if (p.paperRemaining !== undefined) S.health.paperRemaining = Number(p.paperRemaining) || 0;
       if (p.paperLowThreshold !== undefined) S.health.paperLowThreshold = Number(p.paperLowThreshold) || 0;
@@ -189,6 +189,9 @@
     if (S.cfg.boothId || S.cfg.pairingCode) $('self-booth-meta').textContent = `${S.cfg.boothId || '-'} • รหัส: ${S.cfg.pairingCode || '-'}`;
     $('mode-mock').classList.toggle('active', S.cfg.printMode !== 'live');
     $('mode-live').classList.toggle('active', S.cfg.printMode === 'live');
+    const rw = Number(S.cfg.receiptWidthMm) === 58 ? 58 : 80;
+    $('receipt-w-58')?.classList.toggle('active', rw === 58);
+    $('receipt-w-80')?.classList.toggle('active', rw === 80);
     if ($('printer-select').options.length) $('printer-select').value = S.cfg.printerName || '';
     renderCameras();
   }
@@ -200,6 +203,8 @@
       ? `แสดง ${shown} / ${total} รายการ`
       : `${total} รายการ`;
     $('reprint-latest-btn').disabled = shown === 0;
+    const slipLatestBtn = $('print-latest-slip-btn');
+    if (slipLatestBtn) slipLatestBtn.disabled = shown === 0;
     $('gallery-grid').innerHTML = shown ? S.sessions.map((s) => `
       <article class="g-card">
         <button type="button" class="g-thumb" data-act="view" data-id="${esc(s.id)}"><img src="${esc(s.thumbUrl || s.photoUrl || '')}" alt="รูปถ่าย" loading="lazy" /></button>
@@ -226,7 +231,10 @@
     });
     document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${tabName}`));
     window.scrollTo({ top: 0, behavior: 'instant' });
-    if (tabName === 'analytics') refreshAnalytics().catch(() => {});
+    if (tabName === 'analytics') {
+      refreshAnalytics().catch(() => {});
+      refreshShifts().catch(() => {});
+    }
   }
 
   function renderHealth(h) {
@@ -410,8 +418,213 @@
   const refreshFrames = () => api('/api/admin/frames').then((r) => { S.frames = r.frames || []; renderFrames(); });
   const refreshStorage = () => api('/api/admin/storage').then((r) => { $('storage-pill').textContent = `${r.sessionsCount} รอบ • ${r.totalMB} MB`; });
   const refreshAnalytics = () => api(`/api/admin/analytics?range=${encodeURIComponent(S.anRange)}`).then(renderAnalytics);
+  const refreshShifts = () => api('/api/admin/shifts').then((r) => {
+    S.currentShift = r.current || null;
+    S.shifts = r.shifts || [];
+    renderShifts();
+  });
   const refreshPeers = () => api('/api/admin/peers').then(renderPeers);
   const refreshCameras = () => api('/api/admin/cameras').then((r) => { S.cameras = Array.isArray(r.cameras) ? r.cameras : []; renderCameras(); });
+
+  const fmtDateTime = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('th-TH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+
+  function buildThermalRow(leftText, rightText, bold = false) {
+    const row = document.createElement('div');
+    row.className = 'th-row';
+    const l = document.createElement('span');
+    l.textContent = leftText;
+    const r = document.createElement(bold ? 'strong' : 'span');
+    r.textContent = rightText;
+    row.replaceChildren(l, r);
+    return row;
+  }
+
+  function printThermalSessionSlip(s) {
+    const root = $('thermal-print-root');
+    if (!root || !s) return toast('ไม่พบข้อมูลรอบถ่ายสำหรับพิมพ์สลิป', 'err');
+    root.dataset.width = Number(S.cfg.receiptWidthMm) === 58 ? '58' : '80';
+    const nodes = [];
+    const shop = document.createElement('div');
+    shop.className = 'th-center th-title';
+    shop.textContent = S.cfg.shopName || 'บ้านกรอบ อาร์ต แอนด์ เฟรม';
+    nodes.push(shop);
+
+    if (S.cfg.eventName) {
+      const ev = document.createElement('div');
+      ev.className = 'th-center th-sub';
+      ev.textContent = S.cfg.eventName;
+      nodes.push(ev);
+    }
+
+    const hr1 = document.createElement('hr'); hr1.className = 'th-hr'; nodes.push(hr1);
+    const pmKey = s.paymentMethod || (Number(s.revenue) === 0 ? 'free' : 'cash');
+    const pmText = PAYMENT_HINT_LABELS[pmKey] || 'เงินสด';
+    nodes.push(buildThermalRow('เวลา:', fmtDateTime(s.createdAt || s.completedAt)));
+    nodes.push(buildThermalRow('รหัส:', String(s.id || '-').slice(-10)));
+    nodes.push(buildThermalRow('กรอบ:', s.frameName || LAYOUTS[s.layout] || '-'));
+    nodes.push(buildThermalRow('พิมพ์:', `${s.printCount || 0} ใบ`));
+    nodes.push(buildThermalRow('ยอดชำระ:', `${s.revenue ?? 0}฿ (${pmText})`, true));
+
+    if (s.qrDataUrl) {
+      const hr2 = document.createElement('hr'); hr2.className = 'th-hr'; nodes.push(hr2);
+      const qr = document.createElement('img');
+      qr.className = 'th-qr';
+      qr.src = s.qrDataUrl;
+      qr.alt = 'QR';
+      nodes.push(qr);
+      if (S.cfg.wifiSsid) {
+        const w = document.createElement('div');
+        w.className = 'th-foot';
+        w.textContent = `Wi-Fi: ${S.cfg.wifiSsid}`;
+        nodes.push(w);
+      }
+      const f = document.createElement('div');
+      f.className = 'th-foot';
+      f.textContent = 'สแกนรับรูป A6 & Live GIF ลงมือถือ';
+      nodes.push(f);
+    }
+
+    root.replaceChildren(...nodes);
+    window.print();
+  }
+
+  function printThermalZReport(sh) {
+    const root = $('thermal-print-root');
+    if (!root || !sh) return;
+    root.dataset.width = Number(S.cfg.receiptWidthMm) === 58 ? '58' : '80';
+    const bp = sh.byPayment || { cash: { count: 0, revenue: 0 }, transfer: { count: 0, revenue: 0 }, free: { count: 0, revenue: 0 } };
+    const hr = () => { const el = document.createElement('hr'); el.className = 'th-hr'; return el; };
+    const nodes = [];
+    const t = document.createElement('div'); t.className = 'th-center th-title'; t.textContent = S.cfg.shopName || 'บ้านกรอบ อาร์ต แอนด์ เฟรม';
+    const sub = document.createElement('div'); sub.className = 'th-center th-sub'; sub.textContent = 'Z-REPORT // สรุปยอดปิดกะ POS';
+    nodes.push(t, sub, hr());
+    nodes.push(buildThermalRow('เปิดกะ:', fmtDateTime(sh.openedAt)));
+    if (sh.closedAt) nodes.push(buildThermalRow('ปิดกะ:', fmtDateTime(sh.closedAt)));
+    nodes.push(buildThermalRow('ตู้:', S.cfg.boothName || S.cfg.boothId || '-'));
+    nodes.push(hr());
+    nodes.push(buildThermalRow('จำนวนรอบ:', `${sh.sessionsCount || 0} รอบ`));
+    nodes.push(buildThermalRow('จำนวนใบพิมพ์:', `${sh.printsCount || 0} ใบ`));
+    nodes.push(buildThermalRow(`เงินสด (${bp.cash?.count || 0}):`, `${bp.cash?.revenue || 0}฿`));
+    nodes.push(buildThermalRow(`โอน QR (${bp.transfer?.count || 0}):`, `${bp.transfer?.revenue || 0}฿`));
+    nodes.push(buildThermalRow(`ฟรี (${bp.free?.count || 0}):`, '0฿'));
+    nodes.push(hr());
+    nodes.push(buildThermalRow('รายรับรวม:', `${sh.revenue || 0}฿`, true));
+    nodes.push(buildThermalRow('ต้นทุนพิมพ์:', `${sh.cost || 0}฿`));
+    nodes.push(buildThermalRow('กำไรสุทธิ:', `${sh.profit || 0}฿`, true));
+    if (sh.expectedCash !== undefined) {
+      nodes.push(hr());
+      nodes.push(buildThermalRow('เงินทอนเปิดกะ:', `${sh.openingCash || 0}฿`));
+      nodes.push(buildThermalRow('เงินสดที่ควรมี:', `${sh.expectedCash}฿`, true));
+      if (sh.actualCash !== null && sh.actualCash !== undefined) {
+        nodes.push(buildThermalRow('เงินสดนับจริง:', `${sh.actualCash}฿`));
+        nodes.push(buildThermalRow('ส่วนต่าง:', `${sh.cashDiff >= 0 ? '+' : ''}${sh.cashDiff}฿`, true));
+      }
+    }
+    if (sh.note) {
+      nodes.push(hr());
+      const nt = document.createElement('div'); nt.className = 'th-foot'; nt.textContent = `หมายเหตุ: ${sh.note}`; nodes.push(nt);
+    }
+    root.replaceChildren(...nodes);
+    window.print();
+  }
+
+  function formatShiftText(sh) {
+    if (!sh) return '';
+    const bp = sh.byPayment || { cash: { count: 0, revenue: 0 }, transfer: { count: 0, revenue: 0 }, free: { count: 0, revenue: 0 } };
+    const lines = [
+      `[Z-Report] ${S.cfg.shopName || 'บ้านกรอบ PhotoBooth'} (${S.cfg.boothName || '-'})`,
+      `เวลา: ${fmtDateTime(sh.openedAt)} -> ${sh.closedAt ? fmtDateTime(sh.closedAt) : 'กะปัจจุบัน'}`,
+      `รอบถ่าย: ${sh.sessionsCount || 0} รอบ • พิมพ์: ${sh.printsCount || 0} ใบ`,
+      `เงินสด: ${bp.cash?.revenue || 0}฿ (${bp.cash?.count || 0}) | โอน QR: ${bp.transfer?.revenue || 0}฿ (${bp.transfer?.count || 0}) | ฟรี: ${bp.free?.count || 0} รอบ`,
+      `รายรับรวม: ${sh.revenue || 0}฿ | ต้นทุน: ${sh.cost || 0}฿ | กำไรสุทธิ: ${sh.profit || 0}฿`
+    ];
+    if (sh.expectedCash !== undefined) {
+      lines.push(`เงินสดที่ควรมีในลิ้นชัก: ${sh.expectedCash}฿ (เงินทอน ${sh.openingCash || 0}฿)`);
+      if (sh.actualCash !== null && sh.actualCash !== undefined) {
+        lines.push(`นับจริง: ${sh.actualCash}฿ (ส่วนต่าง ${sh.cashDiff >= 0 ? '+' : ''}${sh.cashDiff}฿)`);
+      }
+    }
+    if (sh.note) lines.push(`หมายเหตุ: ${sh.note}`);
+    return lines.join('\n');
+  }
+
+  function updateShiftDiffPreview() {
+    const el = $('shift-diff-preview');
+    if (!el) return;
+    const cashRev = Number(S.currentShift?.byPayment?.cash?.revenue) || 0;
+    const openVal = Math.max(0, Math.round(Number($('shift-opening-cash')?.value) || 0));
+    const expected = openVal + cashRev;
+    const rawActual = $('shift-actual-cash')?.value;
+    if (rawActual === undefined || rawActual === '') {
+      el.className = 'shift-diff-pill mt-sm';
+      el.textContent = `ยอดเงินสดที่ควรมี: ${expected}฿ (ทอน ${openVal}฿ + เงินสด ${cashRev}฿)`;
+      return;
+    }
+    const actual = Math.max(0, Math.round(Number(rawActual) || 0));
+    const diff = actual - expected;
+    el.className = `shift-diff-pill mt-sm ${diff === 0 ? 'is-ok' : 'is-warn'}`;
+    el.textContent = `ควรมี ${expected}฿ • นับจริง ${actual}฿ • ส่วนต่าง ${diff >= 0 ? '+' : ''}${diff}฿`;
+  }
+
+  function renderShifts() {
+    const cur = S.currentShift;
+    if (cur) {
+      const bp = cur.byPayment || {};
+      if ($('sh-open-since')) $('sh-open-since').textContent = `เปิดกะ: ${fmtDateTime(cur.openedAt)}`;
+      if ($('sh-sessions')) $('sh-sessions').textContent = `${cur.sessionsCount || 0} (${cur.printsCount || 0} ใบ)`;
+      if ($('sh-cash')) $('sh-cash').textContent = `${bp.cash?.revenue || 0}฿ (${bp.cash?.count || 0})`;
+      if ($('sh-transfer')) $('sh-transfer').textContent = `${bp.transfer?.revenue || 0}฿ (${bp.transfer?.count || 0})`;
+      if ($('sh-profit')) $('sh-profit').textContent = `${cur.profit || 0}฿`;
+      if ($('sh-free')) $('sh-free').textContent = `ฟรี ${bp.free?.count || 0} รอบ`;
+    }
+    updateShiftDiffPreview();
+
+    const list = $('shifts-history-list');
+    if (!list) return;
+    if (!S.shifts.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted sm';
+      empty.textContent = 'ยังไม่มีประวัติปิดกะ';
+      list.replaceChildren(empty);
+      return;
+    }
+    const cards = S.shifts.map((sh) => {
+      const card = document.createElement('div');
+      card.className = 'list-card';
+      const info = document.createElement('div');
+      info.className = 'list-info';
+      const title = document.createElement('div');
+      title.className = 'list-title';
+      title.textContent = `ปิดกะ ${fmtDateTime(sh.closedAt)} • ${sh.revenue || 0}฿`;
+      const meta = document.createElement('div');
+      meta.className = 'muted sm tnum';
+      const diffTxt = sh.cashDiff !== null && sh.cashDiff !== undefined ? ` • ส่วนต่าง ${sh.cashDiff >= 0 ? '+' : ''}${sh.cashDiff}฿` : '';
+      meta.textContent = `${sh.sessionsCount || 0} รอบ • ${sh.printsCount || 0} ใบ • กำไร ${sh.profit || 0}฿${diffTxt}`;
+      info.replaceChildren(title, meta);
+
+      const acts = document.createElement('div');
+      acts.className = 'row-gap';
+      const printBtn = document.createElement('button');
+      printBtn.type = 'button';
+      printBtn.className = 'btn btn-sm';
+      printBtn.dataset.shiftAct = 'print';
+      printBtn.dataset.id = sh.id;
+      printBtn.textContent = 'พิมพ์';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-sm';
+      copyBtn.dataset.shiftAct = 'copy';
+      copyBtn.dataset.id = sh.id;
+      copyBtn.textContent = 'คัดลอก';
+      acts.replaceChildren(printBtn, copyBtn);
+      card.replaceChildren(info, acts);
+      return card;
+    });
+    list.replaceChildren(...cards);
+  }
 
   async function loadSessions({ append = false, fallbackSessions = null, fallbackTotal = null } = {}) {
     if (!S.token || S.sessionsLoading) return;
@@ -448,12 +661,13 @@
   async function loadAll() {
     if (!S.token) return;
     try {
-      const [st, dash, sessRes, camRes, fr, pr, jb, disk, an, peers] = await Promise.all([
+      const [st, dash, sessRes, camRes, fr, pr, jb, disk, an, peers, shRes] = await Promise.all([
         api('/api/state'), api('/api/admin/dashboard'),
         api(`/api/admin/sessions?limit=${GALLERY_PAGE_SIZE}&offset=0`).catch(() => null),
         api('/api/admin/cameras').catch(() => null),
         api('/api/admin/frames'), api('/api/admin/printers'),
-        api('/api/admin/print-jobs'), api('/api/admin/storage'), api(`/api/admin/analytics?range=${S.anRange}`), api('/api/admin/peers')
+        api('/api/admin/print-jobs'), api('/api/admin/storage'), api(`/api/admin/analytics?range=${S.anRange}`), api('/api/admin/peers'),
+        api('/api/admin/shifts').catch(() => null)
       ]);
       applyState(st);
       if (Array.isArray(camRes?.cameras)) S.cameras = camRes.cameras;
@@ -476,6 +690,7 @@
       S.printers = pr.printers || []; if (pr.selectedPrinter !== undefined) S.cfg.printerName = pr.selectedPrinter || ''; renderPrinters();
       S.jobs = jb.jobs || []; renderJobs();
       $('storage-pill').textContent = `${disk.sessionsCount} รอบ • ${disk.totalMB} MB`;
+      if (shRes) { S.currentShift = shRes.current || null; S.shifts = shRes.shifts || []; renderShifts(); }
       renderAnalytics(an); renderPeers(peers); renderStatus();
     } catch (err) { if (S.token) toast(err.message, 'err'); }
   }
@@ -497,7 +712,7 @@
         if (!S.token) return;
         if (p.today) renderDashboard(p); else api('/api/admin/dashboard').then(renderDashboard).catch(() => {});
         loadSessions({ append: false }).catch(() => {});
-        refreshJobs().catch(() => {}); refreshStorage().catch(() => {}); refreshAnalytics().catch(() => {});
+        refreshJobs().catch(() => {}); refreshStorage().catch(() => {}); refreshAnalytics().catch(() => {}); refreshShifts().catch(() => {});
       }
       if (msg.type === 'FRAMES_UPDATED') { if (Array.isArray(p.frames)) { S.frames = p.frames; renderFrames(); } else if (S.token) refreshFrames().catch(() => {}); }
     };
@@ -600,6 +815,80 @@
         toast('ปลดล็อกตู้แล้ว', 'ok');
       } catch (e) { toast(e.message, 'err'); api('/api/state').then(applyState).catch(() => {}); }
     });
+    $('print-latest-slip-btn')?.addEventListener('click', () => {
+      const latest = S.sessions[0];
+      if (!latest) return toast('ยังไม่มีรอบถ่ายสำหรับพิมพ์สลิป', 'err');
+      printThermalSessionSlip(latest);
+    });
+    $('sm-print-slip')?.addEventListener('click', () => {
+      const s = S.sessions.find((x) => x.id === S.modalSid);
+      if (s) printThermalSessionSlip(s);
+    });
+    $('receipt-w-58')?.addEventListener('click', () => saveSettings({ receiptWidthMm: 58 }, 'ตั้งขนาดสลิปเป็น 58 mm แล้ว'));
+    $('receipt-w-80')?.addEventListener('click', () => saveSettings({ receiptWidthMm: 80 }, 'ตั้งขนาดสลิปเป็น 80 mm แล้ว'));
+    $('shift-opening-cash')?.addEventListener('input', updateShiftDiffPreview);
+    $('shift-actual-cash')?.addEventListener('input', updateShiftDiffPreview);
+    $('shift-print-btn')?.addEventListener('click', () => {
+      if (!S.currentShift) return toast('กำลังโหลดยอดกะปัจจุบัน...', 'err');
+      const openVal = Math.max(0, Math.round(Number($('shift-opening-cash')?.value) || 0));
+      const cashRev = Number(S.currentShift?.byPayment?.cash?.revenue) || 0;
+      const rawAct = $('shift-actual-cash')?.value;
+      const actualVal = rawAct !== undefined && rawAct !== '' ? Math.max(0, Math.round(Number(rawAct) || 0)) : null;
+      printThermalZReport({
+        ...S.currentShift,
+        openingCash: openVal,
+        expectedCash: openVal + cashRev,
+        actualCash: actualVal,
+        cashDiff: actualVal !== null ? actualVal - (openVal + cashRev) : null,
+        note: $('shift-note')?.value?.trim() || ''
+      });
+    });
+    $('shift-copy-btn')?.addEventListener('click', async () => {
+      const openVal = Math.max(0, Math.round(Number($('shift-opening-cash')?.value) || 0));
+      const cashRev = Number(S.currentShift?.byPayment?.cash?.revenue) || 0;
+      const rawAct = $('shift-actual-cash')?.value;
+      const actualVal = rawAct !== undefined && rawAct !== '' ? Math.max(0, Math.round(Number(rawAct) || 0)) : null;
+      const txt = formatShiftText({
+        ...(S.currentShift || {}),
+        openingCash: openVal,
+        expectedCash: openVal + cashRev,
+        actualCash: actualVal,
+        cashDiff: actualVal !== null ? actualVal - (openVal + cashRev) : null,
+        note: $('shift-note')?.value?.trim() || ''
+      });
+      try { await navigator.clipboard.writeText(txt); toast('คัดลอกสรุปยอดกะแล้ว', 'ok'); } catch { toast('คัดลอกไม่สำเร็จ', 'err'); }
+    });
+    $('shift-close-btn')?.addEventListener('click', () => {
+      confirmAction('ยืนยันปิดกะ (Z-Report)', 'ต้องการบันทึกยอดปิดกะ POS และเริ่มนับรอบใหม่สำหรับกะถัดไปใช่หรือไม่?', async () => {
+        try {
+          const r = await api('/api/admin/shifts/close', {
+            method: 'POST',
+            body: JSON.stringify({
+              openingCash: $('shift-opening-cash')?.value || 0,
+              actualCash: $('shift-actual-cash')?.value || '',
+              note: $('shift-note')?.value || ''
+            })
+          });
+          S.currentShift = r.current || null;
+          S.shifts = r.shifts || [];
+          if ($('shift-actual-cash')) $('shift-actual-cash').value = '';
+          if ($('shift-note')) $('shift-note').value = '';
+          renderShifts();
+          toast(`ปิดกะสำเร็จ (${r.shift?.revenue || 0}฿)`, 'ok');
+        } catch (e) { toast(e.message, 'err'); }
+      });
+    });
+    $('shifts-history-list')?.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-shift-act]');
+      if (!b) return;
+      const sh = S.shifts.find((x) => x.id === b.dataset.id);
+      if (!sh) return;
+      if (b.dataset.shiftAct === 'print') printThermalZReport(sh);
+      if (b.dataset.shiftAct === 'copy') {
+        try { await navigator.clipboard.writeText(formatShiftText(sh)); toast('คัดลอก Z-Report แล้ว', 'ok'); } catch { toast('คัดลอกไม่สำเร็จ', 'err'); }
+      }
+    });
+
     $('reprint-latest-btn').addEventListener('click', () => doReprint(null));
     $('sm-reprint').addEventListener('click', () => S.modalSid && doReprint(S.modalSid));
     $('reset-btn').addEventListener('click', () => confirmAction('รีเซ็ตหน้าจอตู้', 'บังคับกลับหน้าพร้อมถ่ายทันทีใช่หรือไม่?', async () => {
