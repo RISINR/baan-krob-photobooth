@@ -9,9 +9,9 @@
   const st = {
     stage: 'STANDBY', session: null, lastSession: null, frames: [], frameId: null, filterId: 'natural',
     layoutId: '4-grid', captureMode: '6-pick-4', shots: [], picked: [], activeSlot: 0, retakeUsed: false,
-    isCapturing: false, isSubmitting: false, captureAutoPending: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false,
+    isCapturing: false, isSubmitting: false, captureAutoPending: false, runId: 0, demo: isDemoParam, stream: null, demoRaf: 0, ws: null, wsOk: false, wsReconnectTimer: null,
     autoTimer: null, autoSec: 45, stepTimer: null, stepTimerKind: '', stepTimerSec: 0, stepTimerOnTick: null, stepTimerOnExpire: null,
-    frameCache: new Map(), lastKey: 0,
+    frameCache: new Map(), lastKey: 0, audioTimers: [], setupCamGen: 0,
     setupToken: '', setupStream: null, setupDemoRaf: 0, setupSnapMode: false,
     cfg: {
       standbyHeadline: '', defaultLang: 'th', animationsEnabled: true, countdownSeconds: 3, shotDelayMs: 750,
@@ -24,6 +24,17 @@
   const CAM_RES = { sd: [960, 540], hd: [1280, 720], fhd: [1920, 1080] };
 
   let actx = null;
+  function clearAudioTimers() {
+    while (st.audioTimers.length) clearTimeout(st.audioTimers.pop());
+  }
+  function parseFlagSvg(svgStr) {
+    if (!svgStr) return null;
+    try {
+      const doc = new DOMParser().parseFromString(String(svgStr), 'image/svg+xml');
+      const el = doc && doc.documentElement;
+      return el && el.nodeName.toLowerCase() === 'svg' ? document.importNode(el, true) : null;
+    } catch (_e) { return null; }
+  }
   function unlockAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -34,15 +45,24 @@
   function tone(freq, dur, type, vol) {
     if (!st.cfg.soundEnabled) return;
     const c = unlockAudio();
-    if (!c) return;
+    if (!c || c.state === 'suspended') return;
     const o = c.createOscillator(), g = c.createGain(), now = c.currentTime;
     o.type = type || 'triangle'; o.frequency.setValueAtTime(freq, now);
     g.gain.setValueAtTime(0.001, now); g.gain.exponentialRampToValueAtTime(vol || 0.2, now + 0.015);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     o.connect(g); g.connect(c.destination); o.start(now); o.stop(now + dur + 0.02);
   }
-  const playShutter = () => { if (!st.cfg.soundEnabled) return; tone(1200, 0.05, 'square', 0.16); setTimeout(() => tone(420, 0.05, 'sine', 0.12), 40); };
-  const playChime = () => { if (st.cfg.soundEnabled) [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.16), i * 80)); };
+  const playShutter = () => {
+    if (!st.cfg.soundEnabled) return;
+    tone(1200, 0.05, 'square', 0.16);
+    st.audioTimers.push(setTimeout(() => tone(420, 0.05, 'sine', 0.12), 40));
+  };
+  const playChime = () => {
+    if (!st.cfg.soundEnabled) return;
+    [523, 659, 784, 1046].forEach((f, i) => {
+      st.audioTimers.push(setTimeout(() => tone(f, 0.25, 'triangle', 0.16), i * 80));
+    });
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const frameUrl = (f) => (f && (f.url || (f.filename ? '/media/frames/' + encodeURIComponent(f.filename) : ''))) || '';
   const curFrame = () => st.frames.find((f) => f.id === st.frameId) || st.frames.find((f) => f.layout === st.layoutId) || null;
@@ -163,14 +183,21 @@
       { key: 'priceDigital', val: Number(st.cfg.priceDigital) }
     ].filter((p) => Number.isFinite(p.val) && p.val > 0);
     if (!items.length) { box.replaceChildren(); box.classList.add('hidden'); return; }
-    box.innerHTML = items.map((p) => `<span class="pill price-pill">${I18n.t(p.key, { price: p.val })}</span>`).join('');
+    const nodes = items.map((p) => {
+      const span = document.createElement('span');
+      span.className = 'pill price-pill';
+      span.textContent = I18n.t(p.key, { price: p.val });
+      return span;
+    });
+    box.replaceChildren(...nodes);
     box.classList.remove('hidden');
   }
   function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
     if (st.cfg.standbyHeadline) { const sb = document.querySelector('.status-banner [data-i18n="standbyTitle"]'); if (sb) sb.textContent = st.cfg.standbyHeadline; }
     const info = I18n.getLangInfo();
-    $('lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
+    const flagSvg = parseFlagSvg(I18n.FLAGS[info.code]);
+    $('lang-flag').replaceChildren(...(flagSvg ? [flagSvg] : []));
     $('lang-code').textContent = info.short;
     $('conn-text').textContent = I18n.t(st.wsOk ? 'wsConnected' : 'wsConnecting');
     renderLangButtons();
@@ -235,23 +262,37 @@
     const box = $('standby-showcase');
     const items = st.frames.slice(0, 3);
     if (!items.length) {
-      box.replaceChildren();
       const card = document.createElement('div');
       card.className = 'polaroid p1';
-      card.innerHTML = '<div class="polaroid-inner"><img class="polaroid-art" alt=""></div>';
-      card.querySelector('.polaroid-art').src = buildSampleArtUri(0, '4-grid');
-      box.appendChild(card);
+      const inner = document.createElement('div');
+      inner.className = 'polaroid-inner';
+      const art = document.createElement('img');
+      art.className = 'polaroid-art';
+      art.alt = '';
+      art.src = buildSampleArtUri(0, '4-grid');
+      inner.appendChild(art);
+      card.appendChild(inner);
+      box.replaceChildren(card);
       return;
     }
-    box.replaceChildren();
-    items.forEach((f, idx) => {
+    const cards = items.map((f, idx) => {
       const card = document.createElement('div');
       card.className = 'polaroid p' + idx;
-      card.innerHTML = '<div class="polaroid-inner"><img class="polaroid-art" alt=""><img class="polaroid-frame" alt=""></div>';
-      card.querySelector('.polaroid-art').src = buildSampleArtUri(idx, f.layout);
-      card.querySelector('.polaroid-frame').src = frameUrl(f);
-      box.appendChild(card);
+      const inner = document.createElement('div');
+      inner.className = 'polaroid-inner';
+      const art = document.createElement('img');
+      art.className = 'polaroid-art';
+      art.alt = '';
+      art.src = buildSampleArtUri(idx, f.layout);
+      const fr = document.createElement('img');
+      fr.className = 'polaroid-frame';
+      fr.alt = '';
+      fr.src = frameUrl(f);
+      inner.replaceChildren(art, fr);
+      card.appendChild(inner);
+      return card;
     });
+    box.replaceChildren(...cards);
   }
   function clearShots() {
     st.shots.forEach((s) => {
@@ -389,9 +430,11 @@
   let clipCanvas = null;
   function snapClipFrame() {
     return new Promise((resolve) => {
-      const src = st.demo ? $('demo-canvas') : $('cam-video');
-      const sw = (st.demo ? src.width : src.videoWidth) || 1280;
-      const sh = (st.demo ? src.height : src.videoHeight) || 720;
+      const useDemo = st.demo || !st.stream;
+      const src = useDemo ? $('demo-canvas') : $('cam-video');
+      if (!useDemo && (!src.videoWidth || !src.videoHeight)) return resolve(null);
+      const sw = (useDemo ? src.width : src.videoWidth) || 1280;
+      const sh = (useDemo ? src.height : src.videoHeight) || 720;
       if (!sw || !sh) return resolve(null);
       const targetW = 320;
       const targetH = Math.max(1, Math.round(targetW * (sh / sw)));
@@ -400,7 +443,7 @@
       if (clipCanvas.height !== targetH) clipCanvas.height = targetH;
       const ctx = clipCanvas.getContext('2d');
       if (!ctx) return resolve(null);
-      if (st.cfg.cameraMirror !== false) ctx.setTransform(-1, 0, 0, 1, targetW, 0);
+      if (!useDemo && st.cfg.cameraMirror !== false) ctx.setTransform(-1, 0, 0, 1, targetW, 0);
       else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(src, 0, 0, targetW, targetH);
       clipCanvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', 0.72);
@@ -408,11 +451,13 @@
   }
   function snapShot() {
     return new Promise((resolve, reject) => {
-      const src = st.demo ? $('demo-canvas') : $('cam-video');
-      const w = (st.demo ? src.width : src.videoWidth) || 1280, h = (st.demo ? src.height : src.videoHeight) || 720;
+      const useDemo = st.demo || !st.stream;
+      const src = useDemo ? $('demo-canvas') : $('cam-video');
+      if (!useDemo && (!src.videoWidth || !src.videoHeight)) return reject(new Error('Camera not ready'));
+      const w = (useDemo ? src.width : src.videoWidth) || 1280, h = (useDemo ? src.height : src.videoHeight) || 720;
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const ctx = cv.getContext('2d');
-      if (st.cfg.cameraMirror !== false) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+      if (!useDemo && st.cfg.cameraMirror !== false) { ctx.translate(w, 0); ctx.scale(-1, 1); }
       ctx.drawImage(src, 0, 0, w, h);
       cv.toBlob((blob) => {
         if (!blob) return reject(new Error('Capture failed'));
@@ -431,7 +476,14 @@
     $('cam-start-bar').classList.add('hidden'); $('capture-strip').classList.remove('hidden');
     let clipTimer = null;
     try {
-      await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
+      const capRes = await fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/capturing', { method: 'POST' });
+      if (!capRes.ok) {
+        st.isCapturing = false;
+        $('cam-start-bar').classList.remove('hidden');
+        $('capture-strip').classList.add('hidden');
+        fetchState();
+        return;
+      }
       const total = st.captureMode === '4-direct' ? 4 : 6;
       for (let i = 0; i < total; i++) {
         if (st.runId !== runId) return;
@@ -578,6 +630,7 @@
     st.autoSec = Math.max(0, Number(autoSec != null ? autoSec : 45));
     $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
     st.autoTimer = setInterval(() => {
+      if (isSetupModalOpen()) return;
       st.autoSec = Math.max(0, st.autoSec - 1);
       $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
       if (st.autoSec <= 0) { clearInterval(st.autoTimer); st.autoTimer = null; fetchState(); }
@@ -586,6 +639,7 @@
   function enterStandby() {
     st.runId += 1; st.isCapturing = false; st.isSubmitting = false; st.captureAutoPending = false;
     st.session = null; st.retakeUsed = false; st.demo = isDemoParam;
+    clearAudioTimers();
     stopStepTimer();
     if (st.autoTimer) { clearInterval(st.autoTimer); st.autoTimer = null; }
     stopCamera(); clearShots();
@@ -611,23 +665,43 @@
     Object.keys(st.cfg).forEach((k) => { if (d[k] !== undefined) st.cfg[k] = d[k]; });
     document.documentElement.dataset.anim = st.cfg.animationsEnabled === false ? 'off' : 'on';
     $('cam-video').style.transform = st.cfg.cameraMirror === false ? 'none' : 'scaleX(-1)';
-    if (d.defaultLang && !localStorage.getItem('booth_lang')) I18n.setLang(d.defaultLang);
+    try { if (d.defaultLang && !localStorage.getItem('booth_lang')) I18n.setLang(d.defaultLang); } catch (_e) {}
     applyTranslations();
     if (d.shopName) { $('standby-shop').textContent = d.shopName; $('capture-shop-pill').textContent = d.shopName; }
     if (d.eventName) $('standby-event').textContent = d.eventName;
     if (d.lastCompletedSession) st.lastSession = d.lastCompletedSession;
     if (d.state === 'STANDBY') { if (st.stage !== 'STANDBY') enterStandby(); }
     else if (d.state === 'UNLOCKED' || d.state === 'CAPTURING') enterUnlocked(d.activeSession);
-    else if (d.state === 'RESULT') enterResultStage(d.lastCompletedSession || d.activeSession, null, d.remainingSeconds);
+    else if (d.state === 'RESULT') {
+      const nextSess = d.lastCompletedSession || d.activeSession;
+      if (st.stage === 'RESULT' && st.lastSession && nextSess && st.lastSession.id === nextSess.id) {
+        st.lastSession = nextSess;
+        if (typeof d.remainingSeconds === 'number') {
+          st.autoSec = Math.max(0, d.remainingSeconds);
+          $('result-autolock').textContent = I18n.t('autoLock', { s: st.autoSec });
+        }
+      } else {
+        enterResultStage(nextSess, null, d.remainingSeconds);
+      }
+    }
   }
   async function fetchState() { try { const r = await fetch('/api/state', { cache: 'no-store' }); if (r.ok) applyState(await r.json()); } catch (_e) {} }
   async function fetchFrames() {
     try {
       const r = await fetch('/api/frames?active=true', { cache: 'no-store' });
-      if (r.ok) { st.frames = (await r.json()).frames || []; renderStandbyShowcase(); if (st.stage === 'SELECT_FILTER') Studio.render(); }
+      if (r.ok) {
+        const list = (await r.json()).frames || [];
+        const validUrls = new Set(list.map((f) => frameUrl(f)).filter(Boolean));
+        for (const k of st.frameCache.keys()) { if (!validUrls.has(k)) st.frameCache.delete(k); }
+        st.frames = list;
+        renderStandbyShowcase();
+        if (st.stage === 'SELECT_FILTER') Studio.render();
+      }
     } catch (_e) {}
   }
   function connectWs() {
+    if (st.wsReconnectTimer) { clearTimeout(st.wsReconnectTimer); st.wsReconnectTimer = null; }
+    if (st.ws) { st.ws.onclose = null; try { st.ws.close(); } catch (_e) {} st.ws = null; }
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws?role=kiosk');
     st.ws = ws;
     ws.onopen = () => { st.wsOk = true; $('conn-status').className = 'conn-status ok'; $('conn-text').textContent = I18n.t('wsConnected'); fetchState(); fetchFrames(); reportCameras(); };
@@ -647,7 +721,14 @@
         }
       }
     };
-    ws.onclose = () => { if (st.ws === ws) st.ws = null; st.wsOk = false; $('conn-status').className = 'conn-status err'; $('conn-text').textContent = I18n.t('wsConnecting'); setTimeout(connectWs, 2500); };
+    ws.onclose = () => {
+      if (st.ws === ws) st.ws = null;
+      st.wsOk = false;
+      $('conn-status').className = 'conn-status err';
+      $('conn-text').textContent = I18n.t('wsConnecting');
+      if (st.wsReconnectTimer) clearTimeout(st.wsReconnectTimer);
+      st.wsReconnectTimer = setTimeout(() => { st.wsReconnectTimer = null; connectWs(); }, 2500);
+    };
   }
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener('devicechange', () => {
@@ -818,6 +899,7 @@
     applySetupPreviewStyles();
   }
   async function startSetupCamera() {
+    const myGen = ++st.setupCamGen;
     stopSetupCamera();
     setSetupStatus('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -830,7 +912,7 @@
     const [rw, rh] = CAM_RES[setupDraft.cameraQuality] || CAM_RES.hd;
     try {
       const stream = await acquireCameraStream(setupDraft.cameraDeviceId, setupDraft.cameraQuality);
-      if ($('booth-setup-modal').classList.contains('hidden')) {
+      if (myGen !== st.setupCamGen || $('booth-setup-modal').classList.contains('hidden')) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -938,7 +1020,14 @@
   I18n.LANGS.forEach((l) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn lang-card';
     b.dataset.lang = l.code;
-    b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span><span class="lang-check" aria-hidden="true">✓</span>';
+    const flagSvg = parseFlagSvg(I18n.FLAGS[l.code]);
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = l.label;
+    const chk = document.createElement('span');
+    chk.className = 'lang-check';
+    chk.setAttribute('aria-hidden', 'true');
+    chk.textContent = '✓';
+    b.replaceChildren(...(flagSvg ? [flagSvg] : []), labelSpan, chk);
     b.onclick = () => { I18n.setLang(l.code); applyTranslations(); $('lang-modal').classList.add('hidden'); };
     $('lang-grid').appendChild(b);
   });
@@ -1033,7 +1122,7 @@
     else if (st.stage === 'RESULT') { e.preventDefault(); $('btn-finish').click(); }
   });
   setInterval(() => {
-    if (st.session && st.session.id && (st.stage === 'CAPTURE' || st.stage === 'SELECT_FILTER')) {
+    if (st.session && st.session.id && !st.isSubmitting && (st.stage === 'CAPTURE' || st.stage === 'SELECT_FILTER')) {
       fetch('/api/sessions/' + encodeURIComponent(st.session.id) + '/heartbeat', { method: 'POST' }).catch(() => {});
     }
   }, 30000);

@@ -19,10 +19,14 @@
   const CFG_NUM = ['countdownSeconds', 'shotDelayMs', 'gifDelayMs', 'gifWidth', 'defaultCopies', 'rulesTimeoutSeconds', 'captureReadySeconds', 'studioPickSeconds', 'studioDecorateSeconds', 'autoLockSeconds', 'idleTimeoutSeconds', 'port', 'price1Copy', 'price2Copies', 'priceDigital', 'costPerPrint', 'filterBrightness', 'filterContrast', 'filterSaturation'];
   const CFG_BOOL = ['animationsEnabled', 'cameraMirror', 'soundEnabled', 'flashEnabled', 'allowRetake', 'gifEnabled', 'stampDate'];
 
+  const safeSessionGet = (k) => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } };
+  const safeSessionSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch {} };
+  const safeSessionRemove = (k) => { try { sessionStorage.removeItem(k); } catch {} };
+
   const S = {
-    token: sessionStorage.getItem(TOKEN_KEY) || '', state: 'STANDBY', activeSession: null, remaining: 0,
+    token: safeSessionGet(TOKEN_KEY), state: 'STANDBY', activeSession: null, remaining: 0,
     kioskCount: 0, copies: 1, paymentMethod: 'cash', posCompact: false, anRange: '7d', cfg: {}, health: null, shifts: [], currentShift: null, lanUrl: '', sessions: [], sessionsTotal: 0, sessionsHasMore: false, sessionsLoading: false, sessionsPaginated: false,
-    frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null,
+    frames: [], jobs: [], printers: [], cameras: [], peers: [], selfPeer: null, settingsDirty: false,
     ws: null, wsRetry: 0, wsTimer: null, pingTimer: null, cdTimer: null, modalSid: null, confirmCb: null, previewUrl: null,
   };
 
@@ -57,6 +61,7 @@
     if (!p) return;
     if (p.state) S.state = p.state;
     if ('activeSession' in p) S.activeSession = p.activeSession;
+    else if ('session' in p) S.activeSession = p.session;
     if (typeof p.remainingSeconds === 'number') S.remaining = p.remainingSeconds;
     if (typeof p.kioskCount === 'number') S.kioskCount = p.kioskCount;
     if (p.lanUrl) S.lanUrl = `${p.lanUrl.replace(/\/$/, '')}/admin`;
@@ -181,11 +186,17 @@
     }
   }
 
-  function renderSettings() {
-    CFG_TEXT.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = S.cfg[k]; });
-    CFG_NUM.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.value = String(S.cfg[k]); });
-    CFG_BOOL.forEach((k) => { const el = $(`s-${k}`); if (el && S.cfg[k] !== undefined) el.checked = Boolean(S.cfg[k]); });
-    ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => { const v = $(`v-${k}`); if (v && S.cfg[k] !== undefined) v.textContent = Number(S.cfg[k]).toFixed(2); });
+  function renderSettings(opts = {}) {
+    const force = Boolean(opts && opts.force);
+    const shouldSkip = (el) => !el || (!force && (document.activeElement === el || S.settingsDirty));
+    CFG_TEXT.forEach((k) => { const el = $(`s-${k}`); if (!shouldSkip(el) && S.cfg[k] !== undefined) el.value = S.cfg[k]; });
+    CFG_NUM.forEach((k) => { const el = $(`s-${k}`); if (!shouldSkip(el) && S.cfg[k] !== undefined) el.value = String(S.cfg[k]); });
+    CFG_BOOL.forEach((k) => { const el = $(`s-${k}`); if (!shouldSkip(el) && S.cfg[k] !== undefined) el.checked = Boolean(S.cfg[k]); });
+    ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => {
+      const inp = $(`s-${k}`);
+      const v = $(`v-${k}`);
+      if (v && !shouldSkip(inp) && S.cfg[k] !== undefined) v.textContent = Number(S.cfg[k]).toFixed(2);
+    });
     if (S.cfg.boothId || S.cfg.pairingCode) $('self-booth-meta').textContent = `${S.cfg.boothId || '-'} • รหัส: ${S.cfg.pairingCode || '-'}`;
     $('mode-mock').classList.toggle('active', S.cfg.printMode !== 'live');
     $('mode-live').classList.toggle('active', S.cfg.printMode === 'live');
@@ -678,6 +689,8 @@
         S.sessionsHasMore = typeof sessRes.hasMore === 'boolean' ? sessRes.hasMore : S.sessions.length < S.sessionsTotal;
       }
       renderDashboard(dash);
+      S.settingsDirty = false;
+      renderSettings({ force: true });
       if (S.sessionsPaginated) renderGallery();
       if (typeof st.defaultCopies === 'number') {
         S.copies = st.defaultCopies;
@@ -724,10 +737,17 @@
   }
 
   function logout(msg = '') {
-    S.token = ''; sessionStorage.removeItem(TOKEN_KEY); disconnectWs(); clearInterval(S.cdTimer);
-    S.sessions = []; S.sessionsTotal = 0; S.sessionsHasMore = false; S.sessionsPaginated = false; S.cameras = [];
+    S.token = ''; safeSessionRemove(TOKEN_KEY); disconnectWs(); clearInterval(S.cdTimer);
+    S.sessions = []; S.sessionsTotal = 0; S.sessionsHasMore = false; S.sessionsPaginated = false; S.cameras = []; S.settingsDirty = false;
     $('admin-app').classList.add('hidden'); $('login-screen').classList.remove('hidden'); $('pin-input').value = '';
     if (msg) { $('login-error').textContent = msg; $('login-error').classList.remove('hidden'); }
+  }
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.classList.add('hidden');
+    if (!document.querySelector('.modal:not(.hidden)')) {
+      document.body.classList.remove('modal-open');
+    }
   }
   function enterApp() { $('login-error').classList.add('hidden'); $('login-screen').classList.add('hidden'); $('admin-app').classList.remove('hidden'); loadAll(); connectWs(); }
   function confirmAction(title, msg, cb) { $('confirm-title').textContent = title; $('confirm-msg').textContent = msg; S.confirmCb = cb; $('confirm-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
@@ -744,7 +764,7 @@
     $('login-form').addEventListener('submit', async (e) => {
       e.preventDefault(); const pin = $('pin-input').value.trim(); if (!pin) return;
       $('login-btn').disabled = true; $('login-error').classList.add('hidden');
-      try { const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) }); S.token = d.token; sessionStorage.setItem(TOKEN_KEY, d.token); $('pin-input').value = ''; enterApp(); }
+      try { const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) }); S.token = d.token; safeSessionSet(TOKEN_KEY, d.token); $('pin-input').value = ''; enterApp(); }
       catch (err) { $('login-error').textContent = err.message; $('login-error').classList.remove('hidden'); }
       finally { $('login-btn').disabled = false; }
     });
@@ -904,7 +924,10 @@
       try {
         const res = await fetch(`/api/admin/analytics/export?range=${encodeURIComponent(S.anRange)}`, { headers: { Authorization: `Bearer ${S.token}` } });
         if (!res.ok) throw new Error('ดาวน์โหลด CSV ไม่สำเร็จ');
-        const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = `baan-krob-analytics-${S.anRange}.csv`; a.click();
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `baan-krob-analytics-${S.anRange}.csv`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (e) { toast(e.message, 'err'); }
     });
 
@@ -919,26 +942,33 @@
     const onPeerAct = async (ev) => {
       const b = ev.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act, id = encodeURIComponent(b.dataset.id);
-      if (act === 'del-peer') confirmAction('ยกเลิกจับคู่ตู้', `ยกเลิกเชื่อมต่อ "${b.dataset.name}" ใช่หรือไม่?`, async () => { await api(`/api/admin/peers/${id}`, { method: 'DELETE' }); await refreshPeers(); toast('ยกเลิกจับคู่แล้ว', 'ok'); });
+      if (act === 'del-peer') confirmAction('ยกเลิกจับคู่ตู้', `ยกเลิกเชื่อมต่อ "${b.dataset.name}" ใช่หรือไม่?`, async () => { try { await api(`/api/admin/peers/${id}`, { method: 'DELETE' }); await refreshPeers(); toast('ยกเลิกจับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); } });
       if (act === 'peer-unlock') try { await api(`/api/admin/peers/${id}/unlock`, { method: 'POST', body: JSON.stringify({ copies: S.copies }) }); await refreshPeers(); toast('ปลดล็อกตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
       if (act === 'peer-reset') try { await api(`/api/admin/peers/${id}/reset`, { method: 'POST' }); await refreshPeers(); toast('รีเซ็ตตู้ที่จับคู่แล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
     };
     $('peers-control-list').addEventListener('click', onPeerAct);
     $('peers-list').addEventListener('click', onPeerAct);
 
+    $('tab-settings')?.addEventListener('input', (ev) => {
+      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) S.settingsDirty = true;
+    });
+    $('tab-settings')?.addEventListener('change', (ev) => {
+      if (ev.target && ev.target.closest('.panel') && ev.target.id && ev.target.id.startsWith('s-')) S.settingsDirty = true;
+    });
     ['filterBrightness', 'filterContrast', 'filterSaturation'].forEach((k) => $(`s-${k}`).addEventListener('input', () => { $(`v-${k}`).textContent = Number($(`s-${k}`).value).toFixed(2); }));
     $('save-all-settings-btn').addEventListener('click', () => {
       const patch = {};
       CFG_TEXT.forEach((k) => { patch[k] = $(`s-${k}`).value; }); CFG_NUM.forEach((k) => { patch[k] = Number($(`s-${k}`).value); }); CFG_BOOL.forEach((k) => { patch[k] = $(`s-${k}`).checked; });
+      S.settingsDirty = false;
       saveSettings(patch, 'บันทึกการตั้งค่าทั้งหมดแล้ว');
     });
-    $('export-cfg-btn').addEventListener('click', (e) => { e.preventDefault(); api('/api/admin/settings/export').then((d) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'baan-krob-config.json'; a.click(); }).catch((err) => toast(err.message, 'err')); });
+    $('export-cfg-btn').addEventListener('click', (e) => { e.preventDefault(); api('/api/admin/settings/export').then((d) => { const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = 'baan-krob-config.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }).catch((err) => toast(err.message, 'err')); });
     $('import-cfg-file').addEventListener('change', async () => {
       const f = $('import-cfg-file').files?.[0]; $('import-cfg-file').value = ''; if (!f) return;
-      try { const obj = JSON.parse(await f.text()); const r = await api('/api/admin/settings/import', { method: 'POST', body: JSON.stringify(obj) }); applyState(r.settings); toast('นำเข้าการตั้งค่าแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { const obj = JSON.parse(await f.text()); const r = await api('/api/admin/settings/import', { method: 'POST', body: JSON.stringify(obj) }); S.settingsDirty = false; applyState(r.settings); renderSettings({ force: true }); toast('นำเข้าการตั้งค่าแล้ว', 'ok'); } catch (e) { toast(e.message, 'err'); }
     });
     $('reset-cfg-btn').addEventListener('click', () => confirmAction('คืนค่าเริ่มต้น', 'รีเซ็ตการตั้งค่าทั้งหมดกลับเป็นค่าโรงงาน (ยังคงรหัส PIN เดิมไว้) ใช่หรือไม่?', async () => {
-      try { const r = await api('/api/admin/settings/reset', { method: 'POST' }); applyState(r.settings); toast('คืนค่าเริ่มต้นเรียบร้อย', 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { const r = await api('/api/admin/settings/reset', { method: 'POST' }); S.settingsDirty = false; applyState(r.settings); renderSettings({ force: true }); toast('คืนค่าเริ่มต้นเรียบร้อย', 'ok'); } catch (e) { toast(e.message, 'err'); }
     }));
     $('change-pin-btn').addEventListener('click', async () => {
       const currentPin = $('pin-cur').value.trim(), newPin = $('pin-new').value.trim(), conf = $('pin-confirm').value.trim();
@@ -1014,10 +1044,14 @@
       }
       $('session-modal').classList.remove('hidden'); document.body.classList.add('modal-open');
     });
-    document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => { $(n.dataset.close).classList.add('hidden'); document.body.classList.remove('modal-open'); }));
-    $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; $('confirm-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); if (cb) await cb(); });
+    document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => closeModal(n.dataset.close)));
+    $('confirm-ok').addEventListener('click', async () => { const cb = S.confirmCb; S.confirmCb = null; closeModal('confirm-modal'); if (cb) await cb(); });
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('confirm-modal').classList.contains('hidden')) { e.preventDefault(); closeModal('confirm-modal'); return; }
+        if (!$('session-modal').classList.contains('hidden')) { e.preventDefault(); closeModal('session-modal'); return; }
+      }
       if ($('admin-app').classList.contains('hidden')) return;
       if ($('tab-control').classList.contains('hidden')) return;
       if (document.body.classList.contains('modal-open')) return;

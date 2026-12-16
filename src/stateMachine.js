@@ -48,12 +48,13 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
       const parsed = Number(copies);
       if (![0, 1, 2].includes(parsed)) throw stateErr('จำนวนใบพิมพ์ต้องเป็น 0, 1 หรือ 2 เท่านั้น', 400);
       const hasRev = revenue !== undefined && Number.isFinite(Number(revenue));
-      const cleanRev = hasRev ? Math.max(0, Math.round(Number(revenue))) : undefined;
+      let cleanRev = hasRev ? Math.max(0, Math.round(Number(revenue))) : undefined;
       let resolvedPayment = cleanRev === 0 ? 'free' : 'cash';
       if (paymentMethod !== undefined && paymentMethod !== null && String(paymentMethod).trim() !== '') {
         const pm = String(paymentMethod).trim();
         if (!PAYMENT_METHODS.has(pm)) throw stateErr('ช่องทางชำระเงินต้องเป็น cash, transfer หรือ free', 400);
         resolvedPayment = pm;
+        if (pm === 'free') cleanRev = 0;
       }
       clearTimers();
       state = STATES.UNLOCKED;
@@ -61,7 +62,7 @@ function createStateMachine({ onAutoLock, onIdleTimeout } = {}) {
         id: `bk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         copies: parsed,
         paymentMethod: resolvedPayment,
-        ...(hasRev ? { revenue: cleanRev } : {}),
+        ...(cleanRev !== undefined ? { revenue: cleanRev } : {}),
         createdAt: new Date().toISOString(),
         status: STATES.UNLOCKED
       };

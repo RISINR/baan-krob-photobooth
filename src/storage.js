@@ -29,8 +29,9 @@ function toLedgerEntry(s) {
   const date = getLocalDateString(Number.isNaN(dt.getTime()) ? new Date() : dt);
   const hour = Number.isNaN(dt.getTime()) ? 0 : dt.getHours();
   const revenue = Number(s.revenue) || 0, cost = Number(s.cost) || 0;
+  const completedAt = s.completedAt || s.createdAt || dt.toISOString();
   return {
-    id: s.id, boothId: s.boothId || 'booth-1', createdAt: s.createdAt || dt.toISOString(), date, hour,
+    id: s.id, boothId: s.boothId || 'booth-1', createdAt: s.createdAt || dt.toISOString(), completedAt, date, hour,
     copiesRequested: Number(s.copiesRequested ?? s.printCount) || 0, printCount: Number(s.printCount) || 0,
     revenue, cost, profit: s.profit !== undefined ? Number(s.profit) : revenue - cost,
     paymentMethod: resolvePaymentMethod(s.paymentMethod, revenue),
@@ -149,8 +150,10 @@ function createStorage({ dataDir, starterFramesDir }) {
       const i = db.frames.findIndex((f) => f.id === id);
       if (i === -1) return null;
       const [removed] = db.frames.splice(i, 1); save();
-      const fp = path.join(framesDir, removed.filename);
-      if (fs.existsSync(fp)) try { fs.unlinkSync(fp); } catch (_) {}
+      const seg = path.basename(String(removed.filename || '')).trim();
+      const base = path.resolve(framesDir);
+      const fp = seg && seg !== '.' && seg !== '..' ? path.resolve(base, seg) : '';
+      if (fp && fp.startsWith(base + path.sep) && fs.existsSync(fp)) try { fs.unlinkSync(fp); } catch (_) {}
       return removed;
     },
     addSession(session) {
@@ -240,13 +243,19 @@ function createStorage({ dataDir, starterFramesDir }) {
     },
     cleanupSessions(olderThanDays = 0) {
       const days = Math.max(0, Number(olderThanDays) || 0), cutoff = days > 0 ? Date.now() - days * 86400000 : Infinity;
+      const resolvedBase = path.resolve(sessionsDir);
       const kept = []; let removedCount = 0, freedBytes = 0;
       for (const s of db.sessions) {
         const ts = Date.parse(s.completedAt || s.createdAt || '') || 0;
         if (days === 0 || ts < cutoff) {
-          const dir = path.join(sessionsDir, path.basename(String(s.id || '')));
-          freedBytes += dirSizeBytes(dir);
-          if (fs.existsSync(dir)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+          const seg = path.basename(String(s.id || '')).trim();
+          if (seg && seg !== '.' && seg !== '..') {
+            const dir = path.resolve(resolvedBase, seg);
+            if (dir.startsWith(resolvedBase + path.sep)) {
+              freedBytes += dirSizeBytes(dir);
+              if (fs.existsSync(dir)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+            }
+          }
           removedCount += 1;
         } else kept.push(s);
       }
@@ -297,7 +306,7 @@ function createStorage({ dataDir, starterFramesDir }) {
       let newestIncludedId = null;
       for (const r of slice) {
         if (stopIdx < 0) {
-          const ts = Date.parse(r.createdAt || '');
+          const ts = Date.parse(r.completedAt || r.createdAt || '');
           if (Number.isNaN(ts)) continue;
           if (lastClosedAt ? ts <= cutoffMs : ts < cutoffMs) continue;
         }

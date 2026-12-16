@@ -219,29 +219,15 @@
     return svg;
   }
 
-  function updateCanvasMeta(items) {
-    if (!bridge) return;
-    const bar = bridge.$('studio-canvas-meta');
-    if (!bar) return;
-    const nodes = [];
-    items.filter(Boolean).forEach((text) => {
-      const span = document.createElement('span');
-      span.className = 'pill studio-meta-pill';
-      span.textContent = text;
-      nodes.push(span);
-    });
-    bar.replaceChildren(...nodes);
-  }
-
   function drawEmptyPlaceholder(ctx, slot, scale, isActive, labelText) {
     const dx = slot.x * scale, dy = slot.y * scale, dw = slot.w * scale, dh = slot.h * scale;
     ctx.save();
     drawRoundedRectPath(ctx, dx, dy, dw, dh, Math.max(4, 14 * scale));
-    ctx.fillStyle = isActive ? '#fff7e0' : '#f1ede6';
+    ctx.fillStyle = isActive ? '#fff8e6' : '#f4efe8';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, (isActive ? 5 : 3) * scale);
+    ctx.lineWidth = Math.max(1.5, (isActive ? 5 : 2.5) * scale);
     ctx.setLineDash([Math.max(4, 12 * scale), Math.max(3, 8 * scale)]);
-    ctx.strokeStyle = isActive ? '#d95b3c' : '#b8afa4';
+    ctx.strokeStyle = isActive ? '#d95b3c' : '#c0b6aa';
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -493,12 +479,6 @@
         sb.appendChild(sBtn);
       }
 
-      updateCanvasMeta([
-        I18n.t(getLayoutDef(st.layoutId).labelKey),
-        `${filledCount} / ${count}`,
-        'A6'
-      ]);
-
       const pg = $('pick-grid');
       pg.replaceChildren();
       st.shots.forEach((s, idx) => {
@@ -661,13 +641,6 @@
         };
         fr.appendChild(b);
       });
-
-      const activeFrame = matchingFrames.find((f) => f.id === st.frameId);
-      const activeFilter = FILTERS.find((f) => f.id === st.filterId) || FILTERS[0];
-      updateCanvasMeta([
-        activeFrame ? (activeFrame.name || 'Frame') : null,
-        activeFilter ? I18n.t(activeFilter.key) : null
-      ]);
 
       const backBtn = $('btn-step-back');
       if (backBtn) {

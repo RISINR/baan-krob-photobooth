@@ -94,6 +94,11 @@ function loadConfig(options = {}) {
     else merged[cfgKey] = kind === 'trim' ? String(raw).trim() : String(raw);
   }
   for (const [k, allowed] of Object.entries(ENUM_RULES)) if (!allowed.includes(merged[k])) merged[k] = DEFAULT_CONFIG[k];
+  for (const [k, [min, max, kind]] of Object.entries(RANGE_RULES)) {
+    const v = Number(merged[k]);
+    if (!Number.isFinite(v) || v < min || v > max) merged[k] = DEFAULT_CONFIG[k];
+    else merged[k] = kind === 'int' ? Math.round(v) : Math.round(v * 100) / 100;
+  }
   for (const k of KEYS) if (options[k] !== undefined) merged[k] = options[k];
   if (!merged.boothId || !/^[a-zA-Z0-9_-]{2,32}$/.test(merged.boothId)) merged.boothId = genBoothId();
   if (!merged.pairingCode) merged.pairingCode = genPairCode();

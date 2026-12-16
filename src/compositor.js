@@ -77,8 +77,8 @@ async function compositeA6({ photos, layoutId = '4-grid', filterId = 'natural', 
 
 async function generateGif({ photos, filterId = 'natural', filterTuning, outputPath, width = 400, height, delayMs = 650 }) {
   if (!Array.isArray(photos) || !photos.length || !outputPath) throw new Error('generateGif requires photos and outputPath');
-  const w = Number(width) || 400;
-  const h = Number(height) || Math.round(w * 0.75);
+  const w = Math.max(64, Math.min(1200, Math.round(Number(width) || 400)));
+  const h = Math.max(64, Math.min(1600, Math.round(Number(height) || Math.round(w * 0.75))));
   ensureDir(outputPath);
   const gif = GIFEncoder();
   for (let i = 0; i < photos.length; i += 1) {
@@ -246,7 +246,8 @@ async function validateFramePng(buffer, layoutId = '4-grid') {
   const { data } = await sharp(buffer).resize(CANVAS_WIDTH, CANVAS_HEIGHT, { fit: 'fill' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let transparentSlots = 0;
   for (const slot of layout.slots) {
-    const cx = Math.floor(slot.x + slot.width / 2), cy = Math.floor(slot.y + slot.height / 2);
+    const cx = Math.max(4, Math.min(CANVAS_WIDTH - 5, Math.floor(slot.x + slot.width / 2)));
+    const cy = Math.max(4, Math.min(CANVAS_HEIGHT - 5, Math.floor(slot.y + slot.height / 2)));
     let alphaSum = 0;
     for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) alphaSum += data[((cy + dy) * CANVAS_WIDTH + (cx + dx)) * 4 + 3];
     if (alphaSum / 81 < 250) transparentSlots += 1;

@@ -73,7 +73,12 @@ function createApp(options = {}) {
         throw Object.assign(new Error('ช่องทางชำระเงินต้องเป็น cash, transfer หรือ free'), { statusCode: 400 });
       }
       paymentMethod = pm;
-      if (pm === 'free' && !hasPriceOverride) revenue = 0;
+      if (pm === 'free') {
+        if (hasPriceOverride && revenue > 0) {
+          throw Object.assign(new Error('ช่องทางฟรีต้องมีราคา 0 บาท'), { statusCode: 400 });
+        }
+        revenue = 0;
+      }
     }
     return { copies, revenue, paymentMethod, idleTimeoutSeconds: cfg.idleTimeoutSeconds };
   };
@@ -121,7 +126,7 @@ function createApp(options = {}) {
     };
   };
   const syncState = () => wsHub && wsHub.broadcast('STATE_SYNC', getPublicStatePayload());
-  const syncDash = () => wsHub && wsHub.broadcast('DASHBOARD_UPDATED', getDashboardPayload());
+  const syncDash = () => wsHub && wsHub.broadcast('DASHBOARD_UPDATED', getDashboardPayload(), { role: 'admin' });
   const listFrames = (activeOnly) => { if (storage.getFrames().length === 0) storage.seedStarterFrames(); return storage.getFrames({ activeOnly }); };
 
   const deductPaper = (copies) => {

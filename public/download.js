@@ -4,10 +4,23 @@
   const $ = (id) => document.getElementById(id);
   let currentSession = null;
 
+  function parseFlagSvg(svgStr) {
+    if (!svgStr) return null;
+    try {
+      const doc = new DOMParser().parseFromString(String(svgStr), 'image/svg+xml');
+      const el = doc && doc.documentElement;
+      return el && el.nodeName.toLowerCase() === 'svg' ? document.importNode(el, true) : null;
+    } catch (_e) { return null; }
+  }
+  function showNotFoundError() {
+    $('dl-loading').classList.add('hidden');
+    $('dl-error').classList.remove('hidden');
+  }
   function applyLang() {
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = I18n.t(el.getAttribute('data-i18n')); });
     const info = I18n.getLangInfo();
-    $('dl-lang-flag').innerHTML = I18n.FLAGS[info.code] || '';
+    const flagSvg = parseFlagSvg(I18n.FLAGS[info.code]);
+    $('dl-lang-flag').replaceChildren(...(flagSvg ? [flagSvg] : []));
     $('dl-lang-code').textContent = info.short;
     document.querySelectorAll('#dl-lang-grid .btn').forEach((b) => {
       const active = b.dataset.lang === info.code;
@@ -33,23 +46,34 @@
     const rawCount = Math.max(1, Math.min(6, urls.length || (Array.isArray(s.rawFilenames) && s.rawFilenames.length) || 4));
     const titleEl = $('dl-raw-title');
     if (titleEl) titleEl.textContent = formatRawTitle(rawCount);
-    grid.replaceChildren();
+    const items = [];
     for (let i = 1; i <= rawCount; i++) {
       const box = document.createElement('div');
       box.className = 'dl-raw-item';
-      box.innerHTML = '<img alt="Shot ' + i + '"><a class="btn" download></a>';
-      box.querySelector('img').src = urls[i - 1] || ('/api/sessions/' + id + '/download/raw' + i);
-      const a = box.querySelector('a');
+      const img = document.createElement('img');
+      img.alt = 'Shot ' + i;
+      img.src = urls[i - 1] || ('/api/sessions/' + id + '/download/raw' + i);
+      const a = document.createElement('a');
+      a.className = 'btn';
+      a.setAttribute('download', '');
       a.href = '/api/sessions/' + id + '/download/raw' + i;
       a.textContent = I18n.t('dlRawBtn', { n: i });
-      grid.appendChild(box);
+      box.replaceChildren(img, a);
+      items.push(box);
     }
+    grid.replaceChildren(...items);
   }
   async function init() {
     I18n.LANGS.forEach((l) => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'btn'; b.dataset.lang = l.code;
-      b.innerHTML = I18n.FLAGS[l.code] + '<span>' + l.label + '</span><span class="dl-lang-check" aria-hidden="true"></span>';
+      const flagSvg = parseFlagSvg(I18n.FLAGS[l.code]);
+      const lbl = document.createElement('span');
+      lbl.textContent = l.label;
+      const chk = document.createElement('span');
+      chk.className = 'dl-lang-check';
+      chk.setAttribute('aria-hidden', 'true');
+      b.replaceChildren(...(flagSvg ? [flagSvg] : []), lbl, chk);
       b.onclick = () => { I18n.setLang(l.code); applyLang(); $('dl-lang-modal').classList.add('hidden'); };
       $('dl-lang-grid').appendChild(b);
     });
@@ -62,8 +86,14 @@
       if (st && st.animationsEnabled === false) document.documentElement.dataset.anim = 'off';
     }).catch(() => {});
     const m = location.pathname.match(/\/download\/([^/?#]+)/);
-    const sid = (m && decodeURIComponent(m[1])) || new URLSearchParams(location.search).get('id') || '';
-    if (!sid) { $('dl-loading').classList.add('hidden'); $('dl-error').classList.remove('hidden'); return; }
+    let sid = '';
+    try {
+      sid = (m && decodeURIComponent(m[1])) || new URLSearchParams(location.search).get('id') || '';
+    } catch (_e) {
+      showNotFoundError();
+      return;
+    }
+    if (!sid) { showNotFoundError(); return; }
     try {
       const res = await fetch('/api/sessions/' + encodeURIComponent(sid) + '/public', { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
@@ -81,13 +111,22 @@
       if (navigator.share && navigator.canShare) {
         const sb = $('dl-share-btn');
         sb.classList.remove('hidden');
+        let isSharing = false;
         sb.onclick = async () => {
+          if (isSharing) return;
+          isSharing = true;
+          sb.disabled = true;
           try {
-            const blob = await (await fetch($('dl-photo-btn').href)).blob();
+            const imgRes = await fetch($('dl-photo-btn').href);
+            if (!imgRes.ok) throw new Error('HTTP ' + imgRes.status);
+            const blob = await imgRes.blob();
             const file = new File([blob], 'baan-krob-' + s.id + '.png', { type: 'image/png' });
             if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: s.shopName || 'Photo Booth' });
             else await navigator.share({ title: s.shopName || 'Photo Booth', url: location.href });
-          } catch (_e) {}
+          } catch (_e) {} finally {
+            isSharing = false;
+            sb.disabled = false;
+          }
         };
       }
       const gifCard = $('dl-gif-img').closest('.dl-card');

@@ -140,7 +140,11 @@ function mountAdminRoutes(app, ctx) {
   app.get('/api/admin/analytics/export', requireAdmin, (req, res) => {
     const range = ['today', '7d', '30d', 'month', 'all'].includes(req.query.range) ? req.query.range : '7d';
     const { allRows } = storage.getAnalytics(range);
-    const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvCell = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const lines = ['วันที่,เวลา,รหัสรอบ,ตู้,ใบพิมพ์,รายรับ(บาท),ต้นทุน(บาท),กำไร(บาท),paymentMethod,กรอบรูป,ฟิลเตอร์'];
     for (const r of allRows) {
       const tm = new Date(r.createdAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
@@ -244,9 +248,14 @@ function mountAdminRoutes(app, ctx) {
   app.post('/api/admin/print-jobs/:jobId/retry', requireAdmin, async (req, res) => {
     const orig = storage.getPrintJobById(req.params.jobId);
     if (!orig) return fail(res, 404, 'ไม่พบประวัติการพิมพ์ที่ระบุ');
-    if (!orig.filePath || !fs.existsSync(orig.filePath)) return fail(res, 404, 'ไม่พบไฟล์รูปภาพสำหรับพิมพ์ซ้ำ');
+    const resolvedDataDir = path.resolve(configManager.get().dataDir);
+    const resolvedFile = orig.filePath ? path.resolve(orig.filePath) : '';
+    if (!resolvedFile || !resolvedFile.startsWith(resolvedDataDir + path.sep)) {
+      return fail(res, 400, 'เส้นทางไฟล์สำหรับพิมพ์ซ้ำไม่ถูกต้อง');
+    }
+    if (!fs.existsSync(resolvedFile)) return fail(res, 404, 'ไม่พบไฟล์รูปภาพสำหรับพิมพ์ซ้ำ');
     const copies = orig.copies || 1;
-    const r = await executePrint({ filePath: orig.filePath, copies, type: orig.type, sessionId: orig.sessionId });
+    const r = await executePrint({ filePath: resolvedFile, copies, type: orig.type, sessionId: orig.sessionId });
     if (!r.ok) return res.status(500).json({ ok: false, error: `สั่งพิมพ์ซ้ำไม่สำเร็จ: ${r.error}`, job: r.job, printResult: r.printResult });
     if (orig.sessionId && orig.type !== 'calibration') recordSessionPrint(orig.sessionId, copies);
     return res.json({ ok: true, job: r.job, printResult: r.printResult });
@@ -285,7 +294,11 @@ function mountAdminRoutes(app, ctx) {
   app.patch('/api/admin/frames/:id', requireAdmin, (req, res) => {
     const patch = {};
     if (req.body?.active !== undefined) patch.active = Boolean(req.body.active);
-    if (req.body?.name !== undefined) patch.name = String(req.body.name).trim();
+    if (req.body?.name !== undefined) {
+      const trimmed = String(req.body.name).trim();
+      if (!trimmed) return fail(res, 400, 'กรุณาระบุชื่อกรอบรูป');
+      patch.name = trimmed;
+    }
     if (req.body?.layout !== undefined) {
       if (!getLayout(req.body.layout)) return fail(res, 400, 'รูปแบบเลย์เอาต์ไม่ถูกต้อง');
       patch.layout = req.body.layout;

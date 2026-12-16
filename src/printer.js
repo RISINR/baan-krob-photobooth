@@ -21,7 +21,7 @@ function appendMockPrintLog(dataDir, entry) {
   fs.renameSync(tmp, logPath);
 }
 
-const escPs = (s) => String(s).replace(/'/g, "''");
+const escPs = (s) => String(s ?? '').replace(/[\r\n]+/g, ' ').replace(/'/g, "''");
 
 async function listPrinters() {
   try {
@@ -49,13 +49,14 @@ async function listPrinters() {
 }
 
 function buildWindowsPrintScript({ filePath, copies = 1, printerName = '' }) {
+  const safeCopies = Math.max(1, Math.min(99, Math.round(Number(copies) || 1)));
   const printerLine = printerName ? `$doc.PrinterSettings.PrinterName = '${escPs(printerName)}';` : '';
   return `Add-Type -AssemblyName System.Drawing
 $img = [System.Drawing.Image]::FromFile('${escPs(path.resolve(filePath))}')
 try {
   $doc = New-Object System.Drawing.Printing.PrintDocument
   $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
-  $doc.PrinterSettings.Copies = ${Number(copies)}
+  $doc.PrinterSettings.Copies = ${safeCopies}
   ${printerLine}
   $sizes = @($doc.PrinterSettings.PaperSizes)
   $a6 = $sizes | Where-Object { $_.PaperName -match 'A6|105\\s*[x×]\\s*148' } | Select-Object -First 1

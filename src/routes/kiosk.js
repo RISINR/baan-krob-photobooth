@@ -130,34 +130,52 @@ function mountKioskRoutes(app, ctx) {
       return fail(res, 500, `ประมวลผลรูปภาพไม่สำเร็จ: ${err.message}`);
     }
 
-    const downloadUrl = `http://${net.lanIp}:${net.port}/download/${sessionId}`;
-    const qrDataUrl = await QRCode.toDataURL(downloadUrl, { margin: 2, width: 320 });
-    const wifiQrDataUrl = cfg.wifiSsid ? await QRCode.toDataURL(buildWifiQr(cfg.wifiSsid, cfg.wifiPassword), { margin: 2, width: 240 }) : null;
-    let finalPrint;
-    if (activeSession.copies > 0) {
-      const pr = await executePrint({ filePath: photoPath, copies: activeSession.copies, type: 'session', sessionId });
-      finalPrint = pr.ok ? pr.printResult : { ...pr.printResult, message: 'บันทึกภาพแล้ว แต่สั่งพิมพ์ไม่สำเร็จ' };
-    } else {
-      finalPrint = await printer.printImage({ filePath: photoPath, copies: 0, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
+    const curSnap = stateMachine.getSnapshot();
+    if (curSnap.state !== stateMachine.STATES.PROCESSING || curSnap.activeSession?.id !== sessionId) {
+      return fail(res, 409, 'รอบถ่ายถูกยกเลิกหรือรีเซ็ตระหว่างประมวลผล');
     }
 
-    const printCount = finalPrint.printed ? activeSession.copies : 0;
-    const revenue = activeSession.revenue !== undefined ? activeSession.revenue : defaultPriceForCopies(activeSession.copies, cfg);
-    const paymentMethod = allowedPaymentMethods.has(activeSession.paymentMethod) ? activeSession.paymentMethod : (revenue === 0 ? 'free' : 'cash');
-    const cost = printCount * (Number(cfg.costPerPrint) || 0);
-    const sessionRecord = {
-      id: sessionId, boothId: cfg.boothId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
-      layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
-      copiesRequested: activeSession.copies, printCount, revenue, cost, profit: revenue - cost, paymentMethod, printMode: cfg.printMode,
-      photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
-      thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
-      rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl,
-      wifiSsid: cfg.wifiSsid || '', wifiQrDataUrl
-    };
-    const savedSession = storage.addSession(sessionRecord);
-    stateMachine.finishResult(sessionId, cfg.autoLockSeconds, savedSession);
-    syncState(); syncDash();
-    return res.json({ ok: true, session: savedSession, printResult: finalPrint, autoLockSeconds: cfg.autoLockSeconds });
+    try {
+      const downloadUrl = `http://${net.lanIp}:${net.port}/download/${sessionId}`;
+      const qrDataUrl = await QRCode.toDataURL(downloadUrl, { margin: 2, width: 320 });
+      const wifiQrDataUrl = cfg.wifiSsid ? await QRCode.toDataURL(buildWifiQr(cfg.wifiSsid, cfg.wifiPassword), { margin: 2, width: 240 }) : null;
+      let finalPrint;
+      if (activeSession.copies > 0) {
+        const pr = await executePrint({ filePath: photoPath, copies: activeSession.copies, type: 'session', sessionId });
+        finalPrint = pr.ok ? pr.printResult : { ...pr.printResult, message: 'บันทึกภาพแล้ว แต่สั่งพิมพ์ไม่สำเร็จ' };
+      } else {
+        finalPrint = await printer.printImage({ filePath: photoPath, copies: 0, printMode: cfg.printMode, printerName: cfg.printerName, dataDir: cfg.dataDir, sessionId });
+      }
+
+      const printCount = finalPrint.printed ? activeSession.copies : 0;
+      const revenue = activeSession.revenue !== undefined ? activeSession.revenue : defaultPriceForCopies(activeSession.copies, cfg);
+      const paymentMethod = allowedPaymentMethods.has(activeSession.paymentMethod) ? activeSession.paymentMethod : (revenue === 0 ? 'free' : 'cash');
+      const cost = printCount * (Number(cfg.costPerPrint) || 0);
+      const sessionRecord = {
+        id: sessionId, boothId: cfg.boothId, createdAt: activeSession.createdAt, completedAt: new Date().toISOString(),
+        layout: layoutId, filter: filterId, frameId: frame?.id || null, frameName: frame?.name || 'ไม่ใช้กรอบ',
+        copiesRequested: activeSession.copies, printCount, revenue, cost, profit: revenue - cost, paymentMethod, printMode: cfg.printMode,
+        photoUrl: `/media/sessions/${sessionId}/photo.png`, gifUrl: cfg.gifEnabled !== false ? `/media/sessions/${sessionId}/animation.gif` : null,
+        thumbUrl: `/media/sessions/${sessionId}/thumb.jpg`, rawFilenames,
+        rawUrls: rawFilenames.map((n) => `/media/sessions/${sessionId}/${n}`), qrDataUrl, downloadUrl,
+        wifiSsid: cfg.wifiSsid || '', wifiQrDataUrl
+      };
+      const postSnap = stateMachine.getSnapshot();
+      if (postSnap.state !== stateMachine.STATES.PROCESSING || postSnap.activeSession?.id !== sessionId) {
+        return fail(res, 409, 'รอบถ่ายถูกยกเลิกหรือรีเซ็ตระหว่างประมวลผล');
+      }
+      const savedSession = storage.addSession(sessionRecord);
+      stateMachine.finishResult(sessionId, cfg.autoLockSeconds, savedSession);
+      syncState(); syncDash();
+      return res.json({ ok: true, session: savedSession, printResult: finalPrint, autoLockSeconds: cfg.autoLockSeconds });
+    } catch (err) {
+      const errSnap = stateMachine.getSnapshot();
+      if (errSnap.state === stateMachine.STATES.PROCESSING && errSnap.activeSession?.id === sessionId) {
+        try { stateMachine.abortProcessing(sessionId); } catch (_) {}
+        syncState();
+      }
+      return fail(res, 500, `บันทึกรอบถ่ายไม่สำเร็จ: ${err.message}`);
+    }
   });
 
   app.post('/api/sessions/:id/finish', (req, res) => {

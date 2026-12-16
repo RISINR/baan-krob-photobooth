@@ -50,7 +50,9 @@ function createAuthManager({ configManager, dataDir, adminTokenTtlMs } = {}) {
   const verifySecret = (expected, got) => {
     const exp = String(expected || '');
     const val = String(got ?? '');
-    return Boolean(exp) && val.length === exp.length && crypto.timingSafeEqual(Buffer.from(val), Buffer.from(exp));
+    const bufExp = Buffer.from(exp, 'utf8');
+    const bufVal = Buffer.from(val, 'utf8');
+    return bufExp.length > 0 && bufVal.length === bufExp.length && crypto.timingSafeEqual(bufVal, bufExp);
   };
 
   const verifyPin = (pin) => verifySecret(configManager.get().adminPin, pin);

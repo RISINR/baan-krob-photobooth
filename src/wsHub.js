@@ -24,10 +24,13 @@ function createWsHub({ server, getPublicStatePayload }) {
     [...wss.clients].filter((c) => c.readyState === WebSocket.OPEN && c.role === 'kiosk').length
   );
 
-  const broadcast = (type, payload) => {
+  const broadcast = (type, payload, opts = {}) => {
+    const targetRole = opts && opts.role ? String(opts.role) : null;
     const msg = JSON.stringify({ type, payload });
     for (const c of wss.clients) {
-      if (c.readyState === WebSocket.OPEN) c.send(msg);
+      if (c.readyState !== WebSocket.OPEN) continue;
+      if (targetRole && c.role !== targetRole) continue;
+      c.send(msg);
     }
   };
 
